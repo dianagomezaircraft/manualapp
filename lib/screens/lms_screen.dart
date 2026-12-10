@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -106,7 +106,17 @@ class _LmsScreenState extends State<LmsScreen> {
           },
           onWebResourceError: (error) {
             if (!mounted) return;
-            if (error.isForMainFrame == false) return;
+            if (_shouldIgnoreWebResourceError(error)) {
+              debugPrint(
+                'Moodle WebView ignored error ${error.errorCode} '
+                '${error.errorType} ${error.description}',
+              );
+              return;
+            }
+            debugPrint(
+              'Moodle WebView error ${error.errorCode} '
+              '${error.errorType} ${error.description}',
+            );
             setState(() {
               _errorMessage =
                   'Could not load the courses platform. Please try again.';
@@ -133,6 +143,20 @@ class _LmsScreenState extends State<LmsScreen> {
       _controller = controller;
       _isLoading = false;
     });
+  }
+
+  /// WKWebView reports NSURLErrorCancelled (-999) when Moodle SSO 302/303
+  /// redirects. Treating that as a fatal error unmounts the WebView and shows
+  /// the TestFlight "Moodle unavailable" screen even though login would succeed.
+  bool _shouldIgnoreWebResourceError(WebResourceError error) {
+    if (error.isForMainFrame == false) return true;
+    if (error.errorCode == -999) return true;
+    final description = error.description.toLowerCase();
+    if (description.contains('cancelled') ||
+        description.contains('canceled')) {
+      return true;
+    }
+    return false;
   }
 
   void _redirectToLogin() {

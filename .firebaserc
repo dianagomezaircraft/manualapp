@@ -1,5 +1,6 @@
 {
   "projects": {
+    "default": "manualapp-c27f6",
     "test": "manualapp-6af05"
   },
   "targets": {},
