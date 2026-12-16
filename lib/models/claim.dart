@@ -1,0 +1,414 @@
+enum ClaimType {
+  majorLoss,
+  incident,
+  injuries,
+  liability,
+}
+
+enum ClaimStatus {
+  open,
+  inReview,
+  awaitingYou,
+  settled,
+  closed,
+}
+
+extension ClaimTypeX on ClaimType {
+  String get label {
+    switch (this) {
+      case ClaimType.majorLoss:
+        return 'Major Loss';
+      case ClaimType.incident:
+        return 'Incident';
+      case ClaimType.injuries:
+        return 'Injuries';
+      case ClaimType.liability:
+        return 'Liability';
+    }
+  }
+
+  String get shortLabel => label;
+
+  String get formCaption {
+    switch (this) {
+      case ClaimType.majorLoss:
+        return 'Major loss claim';
+      case ClaimType.incident:
+        return 'Incident claim';
+      case ClaimType.injuries:
+        return 'Injuries claim';
+      case ClaimType.liability:
+        return 'Liability claim';
+    }
+  }
+
+  String get eyebrow => '${label.toUpperCase()} CLAIM';
+
+  String get pickerTitle {
+    switch (this) {
+      case ClaimType.majorLoss:
+        return 'Major Loss';
+      case ClaimType.incident:
+        return 'Incident';
+      case ClaimType.injuries:
+        return 'Injuries';
+      case ClaimType.liability:
+        return 'Liability';
+    }
+  }
+
+  String get pickerBody {
+    switch (this) {
+      case ClaimType.majorLoss:
+        return 'Serious aircraft damage and death or serious injury incident.\nCall ARTS / Howden by phone first';
+      case ClaimType.incident:
+        return 'Damage to the aircraft, an engine, spares or ground equipment (including FOD).';
+      case ClaimType.injuries:
+        return 'Death or bodily injury to passengers, crew or third parties.';
+      case ClaimType.liability:
+        return 'Third-party property damage, passenger baggage or cargo.';
+    }
+  }
+
+  String get numberPrefix {
+    switch (this) {
+      case ClaimType.majorLoss:
+        return 'ML';
+      case ClaimType.incident:
+        return 'IN';
+      case ClaimType.injuries:
+        return 'IJ';
+      case ClaimType.liability:
+        return 'LB';
+    }
+  }
+}
+
+extension ClaimStatusX on ClaimStatus {
+  String get label {
+    switch (this) {
+      case ClaimStatus.open:
+        return 'Open';
+      case ClaimStatus.inReview:
+        return 'In review';
+      case ClaimStatus.awaitingYou:
+        return 'Awaiting you';
+      case ClaimStatus.settled:
+        return 'Settled';
+      case ClaimStatus.closed:
+        return 'Closed';
+    }
+  }
+
+  bool get isClosedTab =>
+      this == ClaimStatus.closed || this == ClaimStatus.settled;
+
+  /// Proposal 2 list / detail labels.
+  String get p2Label {
+    switch (this) {
+      case ClaimStatus.open:
+        return 'Open';
+      case ClaimStatus.inReview:
+      case ClaimStatus.awaitingYou:
+        return 'In progress';
+      case ClaimStatus.settled:
+      case ClaimStatus.closed:
+        return 'Resolved';
+    }
+  }
+
+  int get p2Stage {
+    switch (this) {
+      case ClaimStatus.open:
+        return 0;
+      case ClaimStatus.inReview:
+      case ClaimStatus.awaitingYou:
+        return 1;
+      case ClaimStatus.settled:
+      case ClaimStatus.closed:
+        return 2;
+    }
+  }
+}
+
+class ClaimAttachment {
+  final String? id;
+  final String name;
+  final String sizeLabel;
+  final bool isPhoto;
+  final String? url;
+  final String? mimeType;
+
+  const ClaimAttachment({
+    this.id,
+    required this.name,
+    required this.sizeLabel,
+    this.isPhoto = false,
+    this.url,
+    this.mimeType,
+  });
+
+  factory ClaimAttachment.fromJson(Map<String, dynamic> json) {
+    final mime = json['mimeType'] as String?;
+    final isPhoto = json['isPhoto'] == true ||
+        (mime != null && mime.startsWith('image/')) ||
+        (json['name'] as String? ?? '').toLowerCase().endsWith('.jpg') ||
+        (json['name'] as String? ?? '').toLowerCase().endsWith('.jpeg') ||
+        (json['name'] as String? ?? '').toLowerCase().endsWith('.png');
+    return ClaimAttachment(
+      id: json['id'] as String?,
+      name: json['name'] as String? ?? 'file',
+      sizeLabel: json['sizeLabel'] as String? ??
+          json['size']?.toString() ??
+          '',
+      isPhoto: isPhoto,
+      url: json['url'] as String?,
+      mimeType: mime,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        if (sizeLabel.isNotEmpty) 'sizeLabel': sizeLabel,
+        'isPhoto': isPhoto,
+        if (mimeType != null) 'mimeType': mimeType,
+        if (url != null) 'url': url,
+      };
+}
+
+class ClaimEvent {
+  final String? id;
+  final ClaimStatus? status;
+  final String title;
+  final String? note;
+  final bool internal;
+  final DateTime? createdAt;
+
+  const ClaimEvent({
+    this.id,
+    this.status,
+    required this.title,
+    this.note,
+    this.internal = false,
+    this.createdAt,
+  });
+
+  factory ClaimEvent.fromJson(Map<String, dynamic> json) {
+    return ClaimEvent(
+      id: json['id'] as String?,
+      status: claimStatusFromApi(json['status'] as String?),
+      title: json['title'] as String? ?? '',
+      note: json['note'] as String?,
+      internal: json['internal'] == true,
+      createdAt: _parseDate(json['createdAt']),
+    );
+  }
+}
+
+ClaimType? claimTypeFromApi(String? raw) {
+  if (raw == null) return null;
+  final v = raw.trim();
+  for (final t in ClaimType.values) {
+    if (t.name == v) return t;
+  }
+  switch (v.toLowerCase()) {
+    case 'majorloss':
+    case 'major_loss':
+    case 'major-loss':
+      return ClaimType.majorLoss;
+    case 'incident':
+      return ClaimType.incident;
+    case 'injuries':
+    case 'injury':
+      return ClaimType.injuries;
+    case 'liability':
+      return ClaimType.liability;
+  }
+  return null;
+}
+
+ClaimStatus? claimStatusFromApi(String? raw) {
+  if (raw == null) return null;
+  final v = raw.trim();
+  for (final s in ClaimStatus.values) {
+    if (s.name == v) return s;
+  }
+  switch (v.toLowerCase()) {
+    case 'received':
+    case 'open':
+      return ClaimStatus.open;
+    case 'inreview':
+    case 'in_review':
+    case 'underreview':
+    case 'under_review':
+    case 'in progress':
+    case 'inprogress':
+      return ClaimStatus.inReview;
+    case 'awaitingyou':
+    case 'awaiting_you':
+    case 'awaiting requester':
+      return ClaimStatus.awaitingYou;
+    case 'settled':
+    case 'resolved':
+      return ClaimStatus.settled;
+    case 'closed':
+      return ClaimStatus.closed;
+  }
+  return null;
+}
+
+DateTime? _parseDate(dynamic value) {
+  if (value == null) return null;
+  return DateTime.tryParse(value.toString());
+}
+
+class Claim {
+  final String id;
+  final String number;
+  final ClaimType type;
+  final ClaimStatus status;
+  final DateTime reportedAt;
+  final DateTime? lossDate;
+  final String? registration;
+  final String? aircraftType;
+  final String? location;
+  final String? cause;
+  final String? damage;
+  final String reporterName;
+  final String reporterEmail;
+  final Map<String, String> fields;
+  final List<ClaimAttachment> attachments;
+  final List<ClaimEvent> events;
+
+  const Claim({
+    required this.id,
+    required this.number,
+    required this.type,
+    required this.status,
+    required this.reportedAt,
+    this.lossDate,
+    this.registration,
+    this.aircraftType,
+    this.location,
+    this.cause,
+    this.damage,
+    this.reporterName = '',
+    this.reporterEmail = '',
+    this.fields = const {},
+    this.attachments = const [],
+    this.events = const [],
+  });
+
+  factory Claim.fromJson(Map<String, dynamic> json) {
+    final formRaw = json['form'];
+    final form = formRaw is Map
+        ? Map<String, dynamic>.from(formRaw)
+        : <String, dynamic>{};
+    final reporter = json['reporter'];
+    final reporterMap =
+        reporter is Map ? Map<String, dynamic>.from(reporter) : null;
+
+    String? pick(String key) {
+      final v = json[key] ?? form[key];
+      if (v == null) return null;
+      final s = v.toString().trim();
+      return s.isEmpty ? null : s;
+    }
+
+    final fieldsRaw = json['fields'];
+    final fields = <String, String>{};
+    if (fieldsRaw is Map) {
+      fieldsRaw.forEach((k, v) {
+        if (v != null) fields['$k'] = '$v';
+      });
+    }
+    form.forEach((k, v) {
+      if (v != null && !fields.containsKey(k)) fields[k] = '$v';
+    });
+
+    final reporterName = pick('reporterName') ??
+        [
+          reporterMap?['firstName'],
+          reporterMap?['lastName'],
+        ].whereType<String>().join(' ').trim();
+
+    final attachmentsRaw = json['attachments'] ?? form['attachments'];
+    final events = (json['events'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => ClaimEvent.fromJson(Map<String, dynamic>.from(e)))
+        .where((e) => !e.internal)
+        .toList();
+
+    return Claim(
+      id: json['id'] as String? ?? '',
+      number: pick('number') ?? '',
+      type: claimTypeFromApi(pick('type')) ?? ClaimType.incident,
+      status: claimStatusFromApi(
+            pick('status') ?? pick('visibleStatus') ?? pick('estado'),
+          ) ??
+          ClaimStatus.open,
+      reportedAt: _parseDate(json['reportedAt'] ?? json['createdAt']) ??
+          DateTime.now(),
+      lossDate: _parseDate(json['lossDate'] ?? form['date']),
+      registration: pick('registration'),
+      aircraftType: pick('aircraftType'),
+      location: pick('location'),
+      cause: pick('cause') ?? pick('description'),
+      damage: pick('damage') ?? pick('damageDescription'),
+      reporterName: reporterName,
+      reporterEmail:
+          pick('reporterEmail') ?? pick('email') ?? reporterMap?['email']?.toString() ?? '',
+      fields: fields,
+      attachments: (attachmentsRaw as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => ClaimAttachment.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      events: events,
+    );
+  }
+}
+
+class ClaimDraft {
+  ClaimType? type;
+  String fullName = '';
+  String airline = '';
+  String email = '';
+  String phone = '';
+  DateTime? date;
+  String time = '';
+  String location = '';
+  String policyNumber = '';
+  String category = '';
+  String registration = '';
+  String aircraftType = '';
+  String flightNumber = '';
+  String flightPhase = '';
+  String aircraftStatus = '';
+  String description = '';
+  String estimatedAmount = '';
+  bool? damageOccurred;
+  String damageDescription = '';
+  bool? thirdPartyInvolved;
+  String thirdPartyName = '';
+  bool? authoritiesNotified;
+  String authorityRef = '';
+  bool? injuriesOccurred;
+  String injuriesText = '';
+  String injuredName = '';
+  String injuredRole = '';
+  String numberInjured = '';
+  String severity = '';
+  bool? medicalAttention;
+  String hospital = '';
+  String witnesses = '';
+  String thirdPartyType = '';
+  String thirdPartyContact = '';
+  String theirInsurer = '';
+  String claimDamage = '';
+  String amountClaimed = '';
+  bool? writtenClaim;
+  bool? legalAction;
+  String lawyer = '';
+  final List<ClaimAttachment> photos = [];
+  final List<ClaimAttachment> files = [];
+}

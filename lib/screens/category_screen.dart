@@ -12,8 +12,6 @@ import '../widgets/app_bottom_navigation.dart';
 
 import 'search_screen.dart';
 import 'chapter_detail_screen.dart';
-import 'client_portal_screen.dart';
-import 'contact_details_screen.dart';
 import 'login_screen.dart';
 import 'section_detail_screen.dart';
 import '../services/content_service.dart' as cs;
@@ -1111,7 +1109,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           children: [
-            _buildTrainingCard(),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Column(
@@ -1141,103 +1138,17 @@ class _CategoryScreenState extends State<CategoryScreen> {
       color: const Color(0xFF123157),
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        // +1 for Training at the top (opens Sofema Client Portal)
-        itemCount: chapters.length + 1,
+        itemCount: chapters.length,
         itemBuilder: (context, index) {
-          if (index == 0) {
-            return _buildTrainingCard();
-          }
-          final chapter = chapters[index - 1];
+          final chapter = chapters[index];
           return _buildCategoryCard(
               chapter.title,
               'CHAPTER ${chapter.order - 1}',
               chapter.description,
               chapter.imageUrl,
               chapter.id,
-              index - 1);
+              index);
         },
-      ),
-    );
-  }
-
-  Widget _buildTrainingCard() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300, width: 1),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              blurRadius: 4,
-              offset: const Offset(0, 2))
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ClientPortalScreen()),
-            );
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Training',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Inter',
-                          color: Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Sofema Aviation courses',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'Inter',
-                          color: Colors.grey[600],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 80,
-                  height: 80,
-                  margin: const EdgeInsets.only(right: 16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: Colors.transparent,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
-                      'assets/Available Courses -Training 2 1.png',
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        color: Colors.grey[200],
-                        child: Icon(Icons.school_outlined,
-                            color: Colors.grey[400], size: 40),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1256,7 +1167,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
             children: List.generate(
                 stars,
                 (_) => Icon(isSelected ? Icons.star : Icons.star_border,
-                    color: isSelected ? const Color(0xFFAD8042) : Colors.grey,
+                    color: isSelected ? const Color(0xFFB07A45) : Colors.grey,
                     size: 30)),
           ),
           const SizedBox(height: 4),

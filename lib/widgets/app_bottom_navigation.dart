@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 // Screens
-import '../screens/category_screen.dart';
+import '../screens/home_hub_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/contact_details_screen.dart';
 import '../screens/about_us_screen.dart';
@@ -22,7 +22,7 @@ class AppBottomNavigation extends StatelessWidget {
       case 0:
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const CategoryScreen()),
+          MaterialPageRoute(builder: (_) => const HomeHubScreen()),
           (route) => false,
         );
         break;
