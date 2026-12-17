@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/claims_service.dart';
 import '../theme/claims_theme.dart';
 import '../widgets/app_bottom_navigation.dart';
 import 'category_screen.dart';
@@ -22,12 +23,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   final AuthService _authService = AuthService();
   String _userName = 'User';
   String? _selectedQuick;
+  bool _claimsEnabled = false;
 
   @override
   void initState() {
     super.initState();
     _userName = widget.userName;
     _loadName();
+    _loadClaimsFlag();
+  }
+
+  Future<void> _loadClaimsFlag() async {
+    final result = await ClaimsService.instance.isModuleEnabled();
+    if (!mounted || !result.success || result.data == null) return;
+    setState(() => _claimsEnabled = result.data!);
   }
 
   Future<void> _loadName() async {
@@ -61,23 +70,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _quick('Incident'),
-                          _quick('Major Loss'),
-                          _quick('Injuries'),
-                          _quick('Liability'),
-                        ],
-                      ),
-                    ),
+                    
                   ],
                 ),
               ),
@@ -120,19 +113,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                           );
                         },
                       ),
-                      _hubCard(
-                        title: 'CLAIMS',
-                        subtitle: 'Report an incident and track your claims',
-                        icon: Icons.assignment_outlined,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const ClaimsListScreen(),
-                            ),
-                          );
-                        },
-                      ),
+                      if (_claimsEnabled)
+                        _hubCard(
+                          title: 'CLAIMS',
+                          subtitle: 'Report an incident and track your claims',
+                          icon: Icons.assignment_outlined,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ClaimsListScreen(),
+                              ),
+                            );
+                          },
+                        ),
                     ],
                   ),
                 ),

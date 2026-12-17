@@ -790,7 +790,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
                       title: section.title,
                       description: section.description,
                       chapterTitle: chapterData.title)));
-        } else if (chapterData.sections!.isEmpty) {
+        } else if (chapterData.sections == null ||
+            chapterData.sections!.isEmpty) {
           Navigator.push(
               context,
               MaterialPageRoute(

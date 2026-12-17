@@ -38,8 +38,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
       _actionError = null;
     });
     final role = await AuthService().getUserRole();
-    _isAdmin = role.toUpperCase() == 'SUPER_ADMIN' ||
-        role.toUpperCase() == 'ADMIN';
+    _isAdmin = role.toUpperCase() == 'SUPER_ADMIN';
     final cached = ClaimsService.instance.byId(widget.claimId);
     if (cached != null) {
       _claim = cached;

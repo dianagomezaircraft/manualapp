@@ -43,19 +43,35 @@ class ClaimsService {
 
   Future<bool> _isArtsAdmin() async {
     final role = (await _authService.getUserRole()).toUpperCase();
-    return role == 'SUPER_ADMIN' || role == 'ADMIN' || role == 'ARTS';
+    // Claims inbox, status changes and recipients are SUPER_ADMIN only.
+    return role == 'SUPER_ADMIN';
+  }
+
+  String? _asId(dynamic value) {
+    if (value == null) return null;
+    final id = value.toString().trim();
+    if (id.isEmpty || id == 'null') return null;
+    return id;
   }
 
   String? _airlineIdFromUser(Map<String, dynamic>? user) {
     if (user == null) return null;
-    final top = user['airlineId'];
-    if (top is String && top.trim().isNotEmpty) return top.trim();
+    final top = _asId(user['airlineId']) ?? _asId(user['airline_id']);
+    if (top != null) return top;
     final airline = user['airline'];
     if (airline is Map) {
-      final id = airline['id'];
-      if (id is String && id.trim().isNotEmpty) return id.trim();
+      return _asId(airline['id']) ?? _asId(airline['airlineId']);
     }
     return null;
+  }
+
+  /// Airline of the signed-in user. Refreshes /auth/me when the stored profile has none.
+  Future<String?> _resolveAirlineId(String? explicit) async {
+    final passed = _asId(explicit);
+    if (passed != null) return passed;
+    final stored = _airlineIdFromUser(await _authService.getUserData());
+    if (stored != null) return stored;
+    return _airlineIdFromUser(await _authService.refreshCurrentUser());
   }
 
   Future<ClaimsResult<bool>> isModuleEnabled() async {
@@ -94,9 +110,10 @@ class ClaimsService {
       return asBool(data['enabled']) ??
           asBool(data['claims']) ??
           asBool(data['value']) ??
-          true;
+          false;
     }
-    return asBool(body['enabled']) ?? asBool(body['claims']) ?? true;
+    if (data is bool) return data;
+    return asBool(body['enabled']) ?? asBool(body['claims']) ?? false;
   }
 
   Future<ClaimsResult<List<Claim>>> list({
@@ -106,21 +123,27 @@ class ClaimsService {
     String? type,
   }) async {
     final admin = await _isArtsAdmin();
+    final resolvedAirlineId = await _resolveAirlineId(airlineId);
+    if (!admin && resolvedAirlineId == null) {
+      return const ClaimsResult(
+        success: false,
+        error: 'Your account has no airline assigned.',
+      );
+    }
     final collected = <Claim>[];
     String? cursor;
     var page = 1;
+    var usePages = admin;
 
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 20; i++) {
       final query = <String, String>{};
       if (status != null && status.isNotEmpty) query['status'] = status;
       if (q != null && q.trim().isNotEmpty) query['q'] = q.trim();
       if (type != null && type.isNotEmpty) query['type'] = type;
-      if (admin) {
+      if (resolvedAirlineId != null) query['airlineId'] = resolvedAirlineId;
+      if (usePages) {
         query['page'] = '$page';
         query['pageSize'] = '50';
-        if (airlineId != null && airlineId.isNotEmpty) {
-          query['airlineId'] = airlineId;
-        }
       } else {
         query['limit'] = '50';
         if (cursor != null && cursor.isNotEmpty) query['cursor'] = cursor;
@@ -144,17 +167,28 @@ class ClaimsService {
       }
 
       final body = result.data!;
-      collected.addAll(_parseClaimList(body));
-      if (admin) {
-        final totalPages = body['totalPages'];
-        if (totalPages is int && page >= totalPages) break;
-        if (collected.length < 50) break;
-        page += 1;
-      } else {
-        final next = _nextCursor(body);
-        if (next == null || next.isEmpty || next == cursor) break;
-        cursor = next;
+      final batch = _parseClaimList(body);
+      collected.addAll(batch);
+      final totalPages = body['totalPages'];
+      final next = _nextCursor(body);
+      if (!usePages && (next != null || cursor != null)) {
+        if (next != null && next.isNotEmpty && next != cursor) {
+          cursor = next;
+          continue;
+        }
+        break;
       }
+      if (totalPages is int) {
+        if (page >= totalPages) break;
+        usePages = true;
+        page += 1;
+        continue;
+      }
+      if (usePages && batch.length >= 50) {
+        page += 1;
+        continue;
+      }
+      break;
     }
 
     _cache
@@ -196,15 +230,62 @@ class ClaimsService {
         asString(body['next']);
   }
 
-  Future<ClaimsResult<Claim>> getClaim(String id) async {
-    final encoded = Uri.encodeComponent(id);
+  Future<ClaimsResult<List<ClaimType>>> listTypes() async {
     final result = await _request(
       () async {
         final token = await _requireToken();
         return http.get(
-          Uri.parse('${ApiConfig.baseUrl}/claims/$encoded'),
+          Uri.parse('${ApiConfig.baseUrl}/claims/types'),
           headers: _headers(token),
         );
+      },
+    );
+    if (!result.success) {
+      return ClaimsResult(
+        success: false,
+        error: result.error,
+        needsLogin: result.needsLogin,
+      );
+    }
+    return ClaimsResult(success: true, data: _parseTypes(result.data));
+  }
+
+  List<ClaimType> _parseTypes(Map<String, dynamic>? body) {
+    dynamic raw = body?['data'] ?? body;
+    if (raw is Map) {
+      raw = raw['types'] ?? raw['data'] ?? raw['items'] ?? raw['results'];
+    }
+    final types = <ClaimType>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is String) {
+          final type = claimTypeFromApi(item);
+          if (type != null) types.add(type);
+        } else if (item is Map) {
+          final active = item['active'] ?? item['enabled'];
+          if (active == false) continue;
+          final type = claimTypeFromApi(
+            (item['type'] ?? item['id'] ?? item['key'] ?? item['name'])
+                ?.toString(),
+          );
+          if (type != null && !types.contains(type)) types.add(type);
+        }
+      }
+    }
+    return types;
+  }
+
+  Future<ClaimsResult<Claim>> getClaim(String id) async {
+    final encoded = Uri.encodeComponent(id);
+    final airlineId = await _resolveAirlineId(null);
+    final result = await _request(
+      () async {
+        final token = await _requireToken();
+        final uri = Uri.parse('${ApiConfig.baseUrl}/claims/$encoded').replace(
+          queryParameters:
+              airlineId == null ? null : {'airlineId': airlineId},
+        );
+        return http.get(uri, headers: _headers(token));
       },
     );
     if (!result.success) {
@@ -239,7 +320,7 @@ class ClaimsService {
       airlineId: admin ? airlineId : null,
     );
     final idempotencyKey =
-        '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32)}';
+        '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(0x7fffffff)}';
 
     final result = await _request(
       () async {
@@ -370,10 +451,17 @@ class ClaimsService {
       );
     }
     final url = _extractUrl(result.data);
-    if (url == null || url.isEmpty) {
-      return const ClaimsResult(success: false, error: 'No download URL');
+    if (url != null && url.isNotEmpty) {
+      return ClaimsResult(success: true, data: _absoluteUrl(url));
     }
-    return ClaimsResult(success: true, data: url);
+    final token = _extractToken(result.data);
+    if (token != null && token.isNotEmpty) {
+      final download = Uri.parse(
+        '${ApiConfig.baseUrl}/claims/attachments/${Uri.encodeComponent(attachmentId)}/download',
+      ).replace(queryParameters: {'token': token});
+      return ClaimsResult(success: true, data: download.toString());
+    }
+    return const ClaimsResult(success: false, error: 'No download URL');
   }
 
   String? _extractUrl(Map<String, dynamic>? body) {
@@ -386,6 +474,25 @@ class ClaimsService {
     }
     final u = body['url'] ?? body['signedUrl'] ?? body['downloadUrl'];
     return u is String ? u : null;
+  }
+
+  String? _extractToken(Map<String, dynamic>? body) {
+    if (body == null) return null;
+    final data = body['data'];
+    if (data is Map) {
+      final token = data['token'] ?? data['signedToken'];
+      if (token is String && token.isNotEmpty) return token;
+    }
+    final token = body['token'] ?? body['signedToken'];
+    return token is String && token.isNotEmpty ? token : null;
+  }
+
+  String _absoluteUrl(String url) {
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    if (!url.startsWith('/')) return url;
+    final base = ApiConfig.baseUrl;
+    final origin = base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+    return '$origin$url';
   }
 
   Claim? _parseClaim(Map<String, dynamic>? body) {

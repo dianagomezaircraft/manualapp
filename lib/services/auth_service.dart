@@ -23,40 +23,50 @@ class AuthService {
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
-
-        // Check if response has the expected structure
-        if (responseData['success'] == true && responseData['data'] != null) {
-          final data = responseData['data'];
-
-          // Extract tokens from data object
-          final accessToken = data['accessToken'];
-          final refreshToken = data['refreshToken'];
-
-          if (accessToken == null || refreshToken == null) {
-            return {
-              'success': false,
-              'error': 'Invalid response: missing tokens',
-            };
-          }
-
-          // Save tokens
-          await _saveTokens(accessToken, refreshToken);
-
-          // Save user data
-          if (data['user'] != null) {
-            await _saveUserData(data['user']);
-          }
-
-          return {
-            'success': true,
-            'data': data,
-          };
-        } else {
+        if (responseData is! Map) {
           return {
             'success': false,
-            'error': responseData['error'] ?? 'Login failed',
+            'error': 'Invalid response: missing tokens',
           };
         }
+
+        final root = Map<String, dynamic>.from(responseData);
+        if (root['success'] == false) {
+          return {
+            'success': false,
+            'error': root['error'] ?? 'Login failed',
+          };
+        }
+
+        // Docs return tokens at the top level. Older responses wrap them in data.
+        final data = root['data'] is Map
+            ? Map<String, dynamic>.from(root['data'] as Map)
+            : root;
+        final accessToken = data['accessToken'];
+        final refreshToken = data['refreshToken'];
+
+        if (accessToken == null || refreshToken == null) {
+          return {
+            'success': false,
+            'error': root['error'] ?? 'Invalid response: missing tokens',
+          };
+        }
+
+        await _saveTokens(accessToken, refreshToken);
+
+        var user = data['user'] ?? root['user'];
+        user ??= await _fetchCurrentUser(accessToken.toString());
+        if (user is Map) {
+          await _saveUserData(Map<String, dynamic>.from(user));
+        }
+
+        return {
+          'success': true,
+          'data': {
+            ...data,
+            if (user is Map) 'user': user,
+          },
+        };
       } else {
         final error = jsonDecode(response.body);
         return {
@@ -132,12 +142,24 @@ class AuthService {
     return token != null && token.isNotEmpty;
   }
 
-  // Logout
+  // Logout. Biometric sessions keep the refresh token locally, so the
+  // server session stays valid until the user signs out for real.
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     final biometricEnabled = prefs.getBool('biometric_enabled') ?? false;
-    print('biometric enabled ${biometricEnabled}');
     if (!biometricEnabled) {
+      final token = prefs.getString('accessToken');
+      if (token != null && token.isNotEmpty) {
+        try {
+          await http.post(
+            Uri.parse('${ApiConfig.baseUrl}/auth/logout'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            },
+          );
+        } catch (_) {}
+      }
       await prefs.remove('accessToken');
       await prefs.remove('refreshToken');
     }
@@ -146,6 +168,15 @@ class AuthService {
     await prefs.remove('userEmail');
     await prefs.remove('userId');
     await prefs.remove('userRole');
+  }
+
+  /// Reloads the signed-in user from GET /api/auth/me and stores it locally.
+  Future<Map<String, dynamic>?> refreshCurrentUser() async {
+    final token = await getAccessToken();
+    if (token == null || token.isEmpty) return null;
+    final user = await _fetchCurrentUser(token);
+    if (user != null) await _saveUserData(user);
+    return user;
   }
 
   // Get user data
@@ -174,26 +205,27 @@ class AuthService {
       );
 
       final responseData = jsonDecode(response.body);
+      final data = _tokenPayload(responseData);
 
-      if (response.statusCode == 200 && responseData['success'] == true) {
-        // ✅ Unwrap 'data' first — same structure as login
-        final data = responseData['data'];
+      if (response.statusCode == 200 && data != null && data['accessToken'] != null) {
+        await prefs.setString('accessToken', data['accessToken'].toString());
+        final rotated = data['refreshToken'];
+        if (rotated is String && rotated.isNotEmpty) {
+          await prefs.setString('refreshToken', rotated);
+        }
 
-        await prefs.setString('accessToken', data['accessToken']);
-        await prefs.setString('refreshToken', data['refreshToken']);
-
-        // ✅ Restore user data so getUserName() works
-        if (data['user'] != null) {
-          await _saveUserData(data['user']); // reuse existing private method
+        if (data['user'] is Map) {
+          await _saveUserData(Map<String, dynamic>.from(data['user'] as Map));
         }
 
         return {'success': true};
       } else {
         await prefs.remove('refreshToken');
         await prefs.setBool('has_logged_in_before', false);
+        final error = responseData is Map ? responseData['error'] : null;
         return {
           'success': false,
-          'error': responseData['error'] ?? 'Session expired'
+          'error': error ?? 'Session expired'
         };
       }
     } catch (e) {
@@ -224,21 +256,21 @@ class AuthService {
       );
 
       if (response.statusCode == 200) {
-        final responseData = jsonDecode(response.body);
+        final data = _tokenPayload(jsonDecode(response.body));
+        final newAccessToken = data?['accessToken'];
 
-        if (responseData['success'] == true && responseData['data'] != null) {
-          final data = responseData['data'];
-          final newAccessToken = data['accessToken'];
-
-          if (newAccessToken != null) {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString('accessToken', newAccessToken);
-
-            return {
-              'success': true,
-              'data': data,
-            };
+        if (newAccessToken != null) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('accessToken', newAccessToken.toString());
+          final rotated = data?['refreshToken'];
+          if (rotated is String && rotated.isNotEmpty) {
+            await prefs.setString('refreshToken', rotated);
           }
+
+          return {
+            'success': true,
+            'data': data,
+          };
         }
       }
 
@@ -264,13 +296,15 @@ class AuthService {
         body: json.encode({'email': email}),
       );
 
-      final data = json.decode(response.body);
+      final data = response.body.isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(json.decode(response.body) as Map);
 
-      if (response.statusCode == 200 && data['success']) {
+      if (response.statusCode == 200 && data['success'] != false) {
         return {
           'success': true,
           'message': data['message'],
-          'devToken': data['devToken'], // Para desarrollo
+          'devToken': data['devToken'],
         };
       } else {
         return {
@@ -298,9 +332,11 @@ class AuthService {
         }),
       );
 
-      final data = json.decode(response.body);
+      final data = response.body.isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(json.decode(response.body) as Map);
 
-      if (response.statusCode == 200 && data['success']) {
+      if (response.statusCode == 200 && data['success'] != false) {
         return {
           'success': true,
           'message': data['message'],
@@ -317,5 +353,42 @@ class AuthService {
         'error': 'Network error. Please try again.',
       };
     }
+  }
+
+  /// GET /api/auth/me — documented user payload, or the older {success, data} wrapper.
+  Future<Map<String, dynamic>?> _fetchCurrentUser(String accessToken) async {
+    try {
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/auth/me'),
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'Accept': 'application/json',
+        },
+      );
+      if (response.statusCode != 200 || response.body.isEmpty) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return null;
+      final root = Map<String, dynamic>.from(decoded);
+      if (root['success'] == false) return null;
+      if (root['data'] is Map) {
+        return Map<String, dynamic>.from(root['data'] as Map);
+      }
+      if (root['id'] != null || root['email'] != null) return root;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Token body from POST /auth/login and POST /auth/refresh.
+  Map<String, dynamic>? _tokenPayload(dynamic decoded) {
+    if (decoded is! Map) return null;
+    final root = Map<String, dynamic>.from(decoded);
+    if (root['success'] == false) return null;
+    if (root['data'] is Map) {
+      return Map<String, dynamic>.from(root['data'] as Map);
+    }
+    if (root['accessToken'] != null) return root;
+    return null;
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/claim.dart';
+import '../../services/claims_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/claims/claims_widgets.dart';
 import 'claim_report_screen.dart';
@@ -14,6 +15,26 @@ class ClaimTypeScreen extends StatefulWidget {
 
 class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
   ClaimType? _selected = ClaimType.majorLoss;
+  List<ClaimType> _types = ClaimType.values;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTypes();
+  }
+
+  Future<void> _loadTypes() async {
+    final result = await ClaimsService.instance.listTypes();
+    if (!mounted || !result.success || result.data == null || result.data!.isEmpty) {
+      return;
+    }
+    setState(() {
+      _types = result.data!;
+      if (_selected == null || !_types.contains(_selected)) {
+        _selected = _types.first;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +80,7 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                for (final type in ClaimType.values)
+                for (final type in _types)
                   _TypeRow(
                     type: type,
                     selected: _selected == type,

@@ -16,13 +16,17 @@ class Airline {
   });
 
   factory Airline.fromJson(Map<String, dynamic> json) {
+    final count = json['_count'];
+    final counts = count is Map ? count : const {};
     return Airline(
-      id: json['id'],
-      name: json['name'],
-      code: json['code'],
-      active: json['active'],
-      usersCount: json['_count']['users'],
-      manualsCount: json['_count']['manualChapters'],
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      code: json['code']?.toString() ?? '',
+      active: json['active'] == true || json['isActive'] == true,
+      usersCount: counts['users'] is int ? counts['users'] as int : 0,
+      manualsCount: counts['manualChapters'] is int
+          ? counts['manualChapters'] as int
+          : 0,
     );
   }
 }
