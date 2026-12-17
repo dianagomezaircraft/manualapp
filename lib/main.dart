@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'screens/category_screen.dart';
+import 'screens/home_hub_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'services/auth_service.dart';
@@ -137,7 +137,7 @@ class _SplashScreenState extends State<SplashScreen> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => CategoryScreen(userName: userName),
+            builder: (context) => HomeHubScreen(userName: userName),
           ),
         );
       }

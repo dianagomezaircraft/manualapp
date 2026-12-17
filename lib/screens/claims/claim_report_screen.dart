@@ -1,0 +1,1092 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../models/claim.dart';
+import '../../services/auth_service.dart';
+import '../../services/claims_service.dart';
+import '../../theme/claims_theme.dart';
+import '../../widgets/claims/claims_widgets.dart';
+import 'claim_confirmation_screen.dart';
+
+class ClaimReportScreen extends StatefulWidget {
+  const ClaimReportScreen({super.key, required this.type});
+  final ClaimType type;
+
+  @override
+  State<ClaimReportScreen> createState() => _ClaimReportScreenState();
+}
+
+class _ClaimReportScreenState extends State<ClaimReportScreen> {
+  final _draft = ClaimDraft();
+  final _auth = AuthService();
+  int _step = 1;
+  bool _showErrors = false;
+  bool _submitting = false;
+  String? _bannerError;
+
+  static const _aircraftTypes = ['Airbus A320', 'Airbus A321', 'Boeing 737', 'Other'];
+  static const _incidentCategories = [
+    'Ground collision',
+    'Foreign object damage',
+    'Bird strike',
+    'Weather',
+    'Other',
+  ];
+  static const _majorCategories = [
+    'Hull - serious damage',
+    'Catastrophe',
+    'Total loss',
+    'Other',
+  ];
+  static const _phases = ['Taxi', 'Take-off', 'Climb', 'Cruise', 'Descent', 'Landing', 'Parked'];
+  static const _statuses = [
+    'Damaged - not airworthy',
+    'Damaged - airworthy',
+    'Unknown',
+  ];
+  static const _roles = ['Passenger', 'Crew', 'Ground staff', 'Third party'];
+  static const _severities = ['Minor', 'Serious', 'Fatal'];
+  static const _tpTypes = ['Company', 'Individual', 'Airport', 'Other'];
+
+  @override
+  void initState() {
+    super.initState();
+    _draft.type = widget.type;
+    _prefill();
+  }
+
+  Future<void> _prefill() async {
+    final name = await _auth.getUserName();
+    final email = await _auth.getUserEmail();
+    final user = await _auth.getUserData();
+    if (!mounted) return;
+    setState(() {
+      _draft.fullName = name;
+      _draft.email = email;
+      final airline = user?['airline'];
+      if (airline is Map) {
+        final n = airline['name'] ?? '';
+        final c = airline['code'] ?? '';
+        _draft.airline = c.toString().isEmpty ? n.toString() : '$n ($c)';
+      }
+    });
+  }
+
+  int get _total => 6;
+
+  String get _title {
+    switch (_step) {
+      case 1:
+        return 'You';
+      case 2:
+        return 'When';
+      default:
+        return _stepTitle;
+    }
+  }
+
+  String get _stepTitle {
+    switch (widget.type) {
+      case ClaimType.majorLoss:
+        return const ['', '', '', 'Aircraft', 'Damage', 'Third party', 'Files'][_step];
+      case ClaimType.incident:
+        return const ['', '', '', 'Aircraft', 'Details', 'People', 'Files'][_step];
+      case ClaimType.injuries:
+        return const ['', '', '', 'Injured', 'Injuries', 'Aircraft', 'Files'][_step];
+      case ClaimType.liability:
+        return const ['', '', '', 'Third party', 'Claim', 'Aircraft', 'Files'][_step];
+    }
+  }
+
+  bool _validate() {
+    _bannerError = null;
+    switch (_step) {
+      case 1:
+        if (_draft.fullName.trim().isEmpty ||
+            _draft.airline.trim().isEmpty ||
+            _draft.email.trim().isEmpty ||
+            _draft.phone.trim().isEmpty) {
+          _bannerError = 'Complete the required contact fields to continue.';
+          return false;
+        }
+        return true;
+      case 2:
+        if (_draft.date == null ||
+            _draft.time.trim().isEmpty ||
+            _draft.location.trim().isEmpty) {
+          _bannerError = 'Date, time and location are required.';
+          return false;
+        }
+        return true;
+      default:
+        return _validateTypeStep();
+    }
+  }
+
+  bool _validateTypeStep() {
+    switch (widget.type) {
+      case ClaimType.majorLoss:
+        if (_step == 3 &&
+            (_draft.category.isEmpty ||
+                _draft.registration.isEmpty ||
+                _draft.aircraftType.isEmpty ||
+                _draft.aircraftStatus.isEmpty)) {
+          _bannerError = 'Complete the aircraft fields.';
+          return false;
+        }
+        if (_step == 4 && _draft.description.trim().isEmpty) {
+          _bannerError = 'Describe the damage.';
+          return false;
+        }
+        if (_step == 5 &&
+            (_draft.thirdPartyInvolved == null ||
+                _draft.authoritiesNotified == null ||
+                (_draft.thirdPartyInvolved == true &&
+                    _draft.thirdPartyName.trim().isEmpty))) {
+          _bannerError = 'Answer the third party questions.';
+          return false;
+        }
+        return true;
+      case ClaimType.incident:
+        if (_step == 3 &&
+            (_draft.category.isEmpty ||
+                _draft.registration.isEmpty ||
+                _draft.aircraftType.isEmpty)) {
+          _bannerError = 'Complete the aircraft fields.';
+          return false;
+        }
+        if (_step == 4) {
+          final missing = <String>[];
+          if (_draft.description.trim().isEmpty) missing.add('What happened');
+          if (_draft.damageOccurred == null) missing.add('Was there damage');
+          if (_draft.damageOccurred == true &&
+              _draft.damageDescription.trim().isEmpty) {
+            missing.add('Describe the damage');
+          }
+          if (missing.isNotEmpty) {
+            _bannerError =
+                '${missing.length} required field${missing.length > 1 ? 's are' : ' is'} missing. Complete them to continue.';
+            return false;
+          }
+        }
+        if (_step == 5 &&
+            (_draft.injuriesOccurred == null ||
+                _draft.authoritiesNotified == null)) {
+          _bannerError = 'Answer the people and authorities questions.';
+          return false;
+        }
+        return true;
+      case ClaimType.injuries:
+        if (_step == 3 &&
+            (_draft.injuredRole.isEmpty ||
+                _draft.numberInjured.isEmpty ||
+                _draft.severity.isEmpty)) {
+          _bannerError = 'Complete the injured person fields.';
+          return false;
+        }
+        if (_step == 4 &&
+            (_draft.description.trim().isEmpty ||
+                _draft.medicalAttention == null ||
+                (_draft.medicalAttention == true &&
+                    _draft.hospital.trim().isEmpty))) {
+          _bannerError = 'Complete the injuries fields.';
+          return false;
+        }
+        if (_step == 5 && _draft.authoritiesNotified == null) {
+          _bannerError = 'Tell us if the authorities were notified.';
+          return false;
+        }
+        return true;
+      case ClaimType.liability:
+        if (_step == 3 && _draft.thirdPartyName.trim().isEmpty) {
+          _bannerError = 'Enter the third party name.';
+          return false;
+        }
+        if (_step == 4 &&
+            (_draft.claimDamage.trim().isEmpty ||
+                _draft.writtenClaim == null ||
+                _draft.legalAction == null)) {
+          _bannerError = 'Complete the claim fields.';
+          return false;
+        }
+        if (_step == 5 && _draft.authoritiesNotified == null) {
+          _bannerError = 'Tell us if the authorities were notified.';
+          return false;
+        }
+        return true;
+    }
+  }
+
+  Future<void> _continue() async {
+    if (_submitting) return;
+    setState(() => _showErrors = true);
+    if (!_validate()) {
+      setState(() {});
+      return;
+    }
+    setState(() {
+      _showErrors = false;
+      _bannerError = null;
+    });
+    if (_step == _total) {
+      setState(() => _submitting = true);
+      final result = await ClaimsService.instance.submit(_draft);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (!result.success || result.data == null) {
+        final fields = result.fieldErrors.values.where((e) => e.isNotEmpty);
+        setState(() {
+          _bannerError = [
+            result.error ?? 'Could not submit the claim.',
+            if (fields.isNotEmpty) fields.join('\n'),
+          ].join('\n');
+        });
+        return;
+      }
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ClaimConfirmationScreen(claim: result.data!),
+        ),
+        (route) => route.isFirst,
+      );
+      return;
+    }
+    setState(() => _step += 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: ClaimsTheme.page,
+      body: Column(
+        children: [
+          const ClaimsP2Header(
+            selected: ClaimsP2Tab.report,
+            showBack: true,
+          ),
+          StepProgressBar(
+            step: _step,
+            total: _total,
+            caption: widget.type.eyebrow,
+            title: _title,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              children: [
+                if (_bannerError != null) ErrorBanner(text: _bannerError!),
+                WhiteCard(child: _stepBody()),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: _submitting
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: CircularProgressIndicator(color: ClaimsTheme.navy),
+                      ),
+                    )
+                  : FormNavBar(
+                      onContinue: () {
+                        _continue();
+                      },
+                      onBack:
+                          _step == 1 ? null : () => setState(() => _step -= 1),
+                      continueLabel:
+                          _step == _total ? 'Submit claim' : 'Continue',
+                      showArrow: _step != _total,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stepBody() {
+    if (_step == 1) return _you();
+    if (_step == 2) return _when();
+    switch (widget.type) {
+      case ClaimType.majorLoss:
+        if (_step == 3) return _aircraft(required: true, major: true);
+        if (_step == 4) return _majorDamage();
+        if (_step == 5) return _majorThirdParty();
+        return _files(
+          'Have you called ARTS / Howden? A major loss must also be reported by phone.',
+          gold: true,
+        );
+      case ClaimType.incident:
+        if (_step == 3) return _aircraft(required: true, major: false);
+        if (_step == 4) return _incidentDetails();
+        if (_step == 5) return _incidentPeople();
+        return _files(
+          'You can add more files later from My claims. ARTS will contact you if anything is missing.',
+        );
+      case ClaimType.injuries:
+        if (_step == 3) return _injuredPerson();
+        if (_step == 4) return _injuries();
+        if (_step == 5) return _optionalAircraft();
+        return _files(
+          'Do not upload medical records unless ARTS asks for them. A short note from the medical centre is enough.',
+        );
+      case ClaimType.liability:
+        if (_step == 3) return _liabilityThirdParty();
+        if (_step == 4) return _liabilityClaim();
+        if (_step == 5) return _optionalAircraft();
+        return _files(
+          'Do not admit liability or agree to any payment with the third party. ARTS will handle the claim.',
+        );
+    }
+  }
+
+  Widget _you() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.type == ClaimType.majorLoss) ...[
+          const InfoBanner(
+            icon: Icons.phone_in_talk_outlined,
+            text:
+                'Call ARTS / Howden first\nSerious damage, death and/or serious injury? Give immediate notice to ARTS and/or Howden by phone before filling in this form (Major Loss procedure).',
+          ),
+          const SizedBox(height: 16),
+        ],
+        const Text(
+          'Your details',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        Text(
+          'Pre-filled from your profile. You can edit them.',
+          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+        ),
+        const FieldLabel('Full name', required: true),
+        _text((v) => _draft.fullName = v, _draft.fullName, 'Full name',
+            fieldKey: ValueKey('name-${_draft.fullName}')),
+        const FieldLabel('Airline', required: true),
+        _text((v) => _draft.airline = v, _draft.airline, 'Airline',
+            fieldKey: ValueKey('airline-${_draft.airline}')),
+        const FieldLabel('Email', required: true),
+        _text((v) => _draft.email = v, _draft.email, 'Email',
+            type: TextInputType.emailAddress,
+            fieldKey: ValueKey('email-${_draft.email}')),
+        const FieldLabel('Phone', required: true),
+        _text((v) => _draft.phone = v, _draft.phone, 'Phone',
+            type: TextInputType.phone),
+      ],
+    );
+  }
+
+  Widget _when() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'When and where',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Date', required: true),
+                  _pickerField(
+                    _draft.date == null
+                        ? ''
+                        : DateFormat('dd MMM yyyy').format(_draft.date!),
+                    Icons.calendar_today_outlined,
+                    () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _draft.date ?? now,
+                        firstDate: DateTime(now.year - 5),
+                        lastDate: now,
+                      );
+                      if (picked != null) setState(() => _draft.date = picked);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Time (local)', required: true),
+                  _pickerField(
+                    _draft.time,
+                    Icons.schedule,
+                    () async {
+                      final t = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay.now(),
+                      );
+                      if (t != null) {
+                        setState(() {
+                          _draft.time =
+                              '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+                        });
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const FieldLabel('Location', required: true),
+        _text((v) => _draft.location = v, _draft.location,
+            'Miami International Airport (MIA)'),
+        const FieldLabel('Policy number(optional)'),
+        _text((v) => _draft.policyNumber = v, _draft.policyNumber,
+            'e.g. AV-2026-001234'),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Can be added later',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[500]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _aircraft({required bool required, required bool major}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          required ? 'Aircraft and category' : 'Aircraft',
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        if (!required)
+          Text(
+            'Optional. Fill in if an aircraft was involved.',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+          ),
+        if (required) ...[
+          FieldLabel('Category', required: required),
+          _dropdown(
+            _draft.category,
+            major ? _majorCategories : _incidentCategories,
+            (v) => setState(() => _draft.category = v ?? ''),
+          ),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel(
+                      required ? 'Registration' : 'Registration(optional)',
+                      required: required),
+                  _text((v) => _draft.registration = v, _draft.registration,
+                      required ? 'Registration' : 'Registration(optional)'),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel(
+                      required ? 'Aircraft type' : 'Aircraft type(optional)',
+                      required: required),
+                  _dropdown(
+                    _draft.aircraftType.isEmpty ? null : _draft.aircraftType,
+                    _aircraftTypes,
+                    (v) => setState(() => _draft.aircraftType = v ?? ''),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel('Flight number(optional)', required: false),
+                  _text((v) => _draft.flightNumber = v, _draft.flightNumber,
+                      'Flight number(optional)'),
+                ],
+              ),
+            ),
+            if (required) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FieldLabel(major ? 'Flight phase' : 'Flight phase',
+                        required: false),
+                    _dropdown(
+                      _draft.flightPhase.isEmpty ? null : _draft.flightPhase,
+                      _phases,
+                      (v) => setState(() => _draft.flightPhase = v ?? ''),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (major) ...[
+          const FieldLabel('Aircraft status', required: true),
+          _dropdown(
+            _draft.aircraftStatus.isEmpty ? null : _draft.aircraftStatus,
+            _statuses,
+            (v) => setState(() => _draft.aircraftStatus = v ?? ''),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _optionalAircraft() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _aircraft(required: false, major: false),
+        const SizedBox(height: 16),
+        const Text(
+          'Authorities',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Were the authorities notified?', required: true),
+        YesNoToggle(
+          value: _draft.authoritiesNotified,
+          error: _showErrors && _draft.authoritiesNotified == null,
+          onChanged: (v) => setState(() => _draft.authoritiesNotified = v),
+        ),
+      ],
+    );
+  }
+
+  Widget _majorDamage() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Damage',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Describe the damage', required: true),
+        _area((v) => _draft.description = v, _draft.description, 2000),
+        const FieldLabel('Estimated amount(optional)'),
+        _text((v) => _draft.estimatedAmount = v, _draft.estimatedAmount, 'USD 0.00',
+            type: TextInputType.number),
+      ],
+    );
+  }
+
+  Widget _majorThirdParty() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Third party and authorities',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Is a third party involved?', required: true),
+        YesNoToggle(
+          value: _draft.thirdPartyInvolved,
+          error: _showErrors && _draft.thirdPartyInvolved == null,
+          onChanged: (v) => setState(() => _draft.thirdPartyInvolved = v),
+        ),
+        if (_draft.thirdPartyInvolved == true) ...[
+          const FieldLabel('Third party name', required: true),
+          _text((v) => _draft.thirdPartyName = v, _draft.thirdPartyName, 'Name'),
+        ],
+        const FieldLabel('Were the authorities notified?', required: true),
+        YesNoToggle(
+          value: _draft.authoritiesNotified,
+          error: _showErrors && _draft.authoritiesNotified == null,
+          onChanged: (v) => setState(() => _draft.authoritiesNotified = v),
+        ),
+        const FieldLabel('Report or reference number(optional)'),
+        _text((v) => _draft.authorityRef = v, _draft.authorityRef, 'Reference'),
+      ],
+    );
+  }
+
+  Widget _incidentDetails() {
+    final descError = _showErrors && _draft.description.trim().isEmpty;
+    final dmgError = _showErrors && _draft.damageOccurred == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'What happened',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        FieldLabel('What happened?', required: true),
+        _area((v) => _draft.description = v, _draft.description, 2000,
+            error: descError, hint: 'Describe the incident'),
+        if (descError)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('This field is required',
+                style: TextStyle(color: Color(0xFFE24C4B), fontSize: 12, fontFamily: 'Inter')),
+          ),
+        const FieldLabel('Was there damage?', required: true),
+        YesNoToggle(
+          value: _draft.damageOccurred,
+          error: dmgError,
+          onChanged: (v) => setState(() => _draft.damageOccurred = v),
+        ),
+        if (dmgError)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Choose Yes or No',
+                style: TextStyle(color: Color(0xFFE24C4B), fontSize: 12, fontFamily: 'Inter')),
+          ),
+        if (_draft.damageOccurred == true) ...[
+          const FieldLabel('Describe the damage', required: true),
+          _area((v) => _draft.damageDescription = v, _draft.damageDescription, 500),
+        ],
+      ],
+    );
+  }
+
+  Widget _incidentPeople() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'People and authorities',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Were there people injured?', required: true),
+        YesNoToggle(
+          value: _draft.injuriesOccurred,
+          error: _showErrors && _draft.injuriesOccurred == null,
+          onChanged: (v) => setState(() => _draft.injuriesOccurred = v),
+        ),
+        if (_draft.injuriesOccurred == true) ...[
+          const FieldLabel('Injured and fatalities (how many)?', required: true),
+          _area((v) => _draft.injuriesText = v, _draft.injuriesText, 500),
+          const SizedBox(height: 8),
+          const InfoBanner(
+            text: 'Please also open an Injuries claim for the people involved.',
+          ),
+        ],
+        const FieldLabel('Were the authorities notified?', required: true),
+        YesNoToggle(
+          value: _draft.authoritiesNotified,
+          error: _showErrors && _draft.authoritiesNotified == null,
+          onChanged: (v) => setState(() => _draft.authoritiesNotified = v),
+        ),
+        const FieldLabel('Report or reference number(optional)'),
+        _text((v) => _draft.authorityRef = v, _draft.authorityRef, 'Reference'),
+      ],
+    );
+  }
+
+  Widget _injuredPerson() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Injured person',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel("Injured person's name(optional)"),
+        _text((v) => _draft.injuredName = v, _draft.injuredName, 'Full name'),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Role', required: true),
+                  _dropdown(
+                    _draft.injuredRole.isEmpty ? null : _draft.injuredRole,
+                    _roles,
+                    (v) => setState(() => _draft.injuredRole = v ?? ''),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Number injured', required: true),
+                  _text((v) => _draft.numberInjured = v, _draft.numberInjured, '1',
+                      type: TextInputType.number),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const FieldLabel('Severity', required: true),
+        _dropdown(
+          _draft.severity.isEmpty ? null : _draft.severity,
+          _severities,
+          (v) => setState(() => _draft.severity = v ?? ''),
+        ),
+      ],
+    );
+  }
+
+  Widget _injuries() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Injuries',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Describe the injuries', required: true),
+        _area((v) => _draft.description = v, _draft.description, 2000),
+        const FieldLabel('Did they receive medical attention?', required: true),
+        YesNoToggle(
+          value: _draft.medicalAttention,
+          error: _showErrors && _draft.medicalAttention == null,
+          onChanged: (v) => setState(() => _draft.medicalAttention = v),
+        ),
+        if (_draft.medicalAttention == true) ...[
+          const FieldLabel('Hospital or medical centre', required: true),
+          _text((v) => _draft.hospital = v, _draft.hospital, 'Hospital'),
+        ],
+        const FieldLabel('Witnesses(optional)'),
+        _area((v) => _draft.witnesses = v, _draft.witnesses, 2000,
+            hint: 'Names and contact details of any witnesses'),
+      ],
+    );
+  }
+
+  Widget _liabilityThirdParty() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Third party',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('Name', required: true),
+        _text((v) => _draft.thirdPartyName = v, _draft.thirdPartyName, 'Name'),
+        const FieldLabel('Type', required: false),
+        _dropdown(
+          _draft.thirdPartyType.isEmpty ? null : _draft.thirdPartyType,
+          _tpTypes,
+          (v) => setState(() => _draft.thirdPartyType = v ?? ''),
+        ),
+        const FieldLabel('Contact(optional)'),
+        _text((v) => _draft.thirdPartyContact = v, _draft.thirdPartyContact,
+            'Email or phone'),
+        const FieldLabel('Their insurer(optional)'),
+        _text((v) => _draft.theirInsurer = v, _draft.theirInsurer, 'Insurer name'),
+      ],
+    );
+  }
+
+  Widget _liabilityClaim() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Claim',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        const FieldLabel('What damage did they suffer?', required: true),
+        _area((v) => _draft.claimDamage = v, _draft.claimDamage, 2000),
+        const FieldLabel('Amount claimed(optional)'),
+        _text((v) => _draft.amountClaimed = v, _draft.amountClaimed, 'USD 0.00',
+            type: TextInputType.number),
+        const FieldLabel('Did you receive a written claim?', required: true),
+        YesNoToggle(
+          value: _draft.writtenClaim,
+          error: _showErrors && _draft.writtenClaim == null,
+          onChanged: (v) => setState(() => _draft.writtenClaim = v),
+        ),
+        const FieldLabel('Has legal action been taken?', required: true),
+        YesNoToggle(
+          value: _draft.legalAction,
+          error: _showErrors && _draft.legalAction == null,
+          onChanged: (v) => setState(() => _draft.legalAction = v),
+        ),
+        const FieldLabel('Lawyer or law firm(optional)'),
+        _text((v) => _draft.lawyer = v, _draft.lawyer, 'Name and contact'),
+      ],
+    );
+  }
+
+  Widget _files(String note, {bool gold = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Attachments',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            color: ClaimsTheme.navy,
+          ),
+        ),
+        Text(
+          widget.type == ClaimType.liability
+              ? 'Add the written claim if you have it.'
+              : 'Everything here is optional.',
+          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+        ),
+        const FieldLabel('Photos(optional)'),
+        Row(
+          children: [
+            _addPhoto(),
+            ..._draft.photos.map(_photoChip),
+          ],
+        ),
+        Text(
+          '${_draft.photos.length} of 10 photos · JPG or PNG, max 10 MB each',
+          style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: Colors.grey[500]),
+        ),
+        const FieldLabel('Other files(optional)'),
+        ..._draft.files.map((f) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.picture_as_pdf, color: ClaimsTheme.navy),
+              title: Text(f.name, style: const TextStyle(fontFamily: 'Inter', fontSize: 13)),
+              subtitle: Text(f.sizeLabel),
+              trailing: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _draft.files.remove(f)),
+              ),
+            )),
+        OutlinedButton.icon(
+          onPressed: () {
+            setState(() {
+              _draft.files.add(const ClaimAttachment(
+                name: 'attachment.pdf',
+                sizeLabel: '120 KB',
+              ));
+            });
+          },
+          icon: const Icon(Icons.attach_file),
+          label: const Text('Attach a file'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: ClaimsTheme.navy,
+            minimumSize: const Size(double.infinity, 48),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        const SizedBox(height: 12),
+        InfoBanner(
+          text: note,
+          color: gold ? ClaimsTheme.goldTrack.withValues(alpha: 0.55) : const Color(0xFFE8F1FB),
+          iconColor: gold ? ClaimsTheme.gold : const Color(0xFF5B8DEF),
+          icon: gold ? Icons.warning_amber_rounded : Icons.info_outline,
+        ),
+      ],
+    );
+  }
+
+  Widget _addPhoto() {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: () {
+          if (_draft.photos.length >= 10) return;
+          setState(() {
+            _draft.photos.add(ClaimAttachment(
+              name: 'photo_${_draft.photos.length + 1}.jpg',
+              sizeLabel: '',
+              isPhoto: true,
+            ));
+          });
+        },
+        child: Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(
+            color: ClaimsTheme.goldTrack.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: ClaimsTheme.goldTrack),
+          ),
+          child: const Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.photo_camera_outlined, color: ClaimsTheme.gold),
+              SizedBox(height: 4),
+              Text('Add photo',
+                  style: TextStyle(
+                      fontFamily: 'Inter', fontSize: 11, color: ClaimsTheme.navy)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _photoChip(ClaimAttachment a) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Stack(
+        children: [
+          Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              color: Colors.grey[300],
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.image, color: Colors.white),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: GestureDetector(
+              onTap: () => setState(() => _draft.photos.remove(a)),
+              child: const CircleAvatar(
+                radius: 10,
+                backgroundColor: ClaimsTheme.navy,
+                child: Icon(Icons.close, size: 12, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _text(
+    ValueChanged<String> onChanged,
+    String value,
+    String hint, {
+    TextInputType type = TextInputType.text,
+    Key? fieldKey,
+  }) {
+    return TextFormField(
+      key: fieldKey,
+      initialValue: value,
+      keyboardType: type,
+      onChanged: onChanged,
+      style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
+      decoration: ClaimsTheme.field(hint),
+    );
+  }
+
+  Widget _area(ValueChanged<String> onChanged, String value, int max,
+      {bool error = false, String hint = ''}) {
+    return TextFormField(
+      initialValue: value,
+      onChanged: onChanged,
+      maxLines: 4,
+      maxLength: max,
+      style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
+      decoration: ClaimsTheme.field(hint).copyWith(
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+              color: error ? const Color(0xFFE24C4B) : Colors.grey.shade300),
+        ),
+      ),
+    );
+  }
+
+  Widget _dropdown(
+    String? value,
+    List<String> items,
+    ValueChanged<String?> onChanged,
+  ) {
+    final v = (value != null && items.contains(value)) ? value : null;
+    return DropdownButtonFormField<String>(
+      value: v,
+      items: items
+          .map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis)))
+          .toList(),
+      onChanged: onChanged,
+      decoration: ClaimsTheme.field(''),
+      style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: ClaimsTheme.navy),
+    );
+  }
+
+  Widget _pickerField(String value, IconData icon, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: InputDecorator(
+        decoration: ClaimsTheme.field('').copyWith(
+          suffixIcon: Icon(icon, size: 18, color: Colors.grey[600]),
+        ),
+        child: Text(
+          value.isEmpty ? '' : value,
+          style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
+        ),
+      ),
+    );
+  }
+}

@@ -46,19 +46,21 @@ class ChaptersService {
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
-
-        if (responseData['success'] == true && responseData['data'] != null) {
+        final chapters = _asList(responseData);
+        if (chapters != null) {
+          final count = responseData is Map ? responseData['count'] : null;
           return {
             'success': true,
-            'data': responseData['data'],
-            'count': responseData['count'],
-          };
-        } else {
-          return {
-            'success': false,
-            'error': responseData['error'] ?? 'Failed to fetch chapters',
+            'data': chapters,
+            'count': count ?? chapters.length,
           };
         }
+        return {
+          'success': false,
+          'error': responseData is Map
+              ? (responseData['error'] ?? 'Failed to fetch chapters')
+              : 'Failed to fetch chapters',
+        };
       } else if (response.statusCode == 401) {
         // Token might be expired, try to refresh
         final refreshResult = await _authService.refreshAccessToken();
@@ -125,18 +127,20 @@ class ChaptersService {
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
-
-        if (responseData['success'] == true && responseData['data'] != null) {
+        final chapter = _asObject(responseData);
+        if (chapter != null) {
+          await _attachSections(chapter);
           return {
             'success': true,
-            'data': responseData['data'],
-          };
-        } else {
-          return {
-            'success': false,
-            'error': responseData['error'] ?? 'Failed to fetch chapter',
+            'data': chapter,
           };
         }
+        return {
+          'success': false,
+          'error': responseData is Map
+              ? (responseData['error'] ?? 'Failed to fetch chapter')
+              : 'Failed to fetch chapter',
+        };
       } else if (response.statusCode == 401) {
         // Token might be expired, try to refresh
         final refreshResult = await _authService.refreshAccessToken();
@@ -171,6 +175,37 @@ class ChaptersService {
         'success': false,
         'error': 'Network error: ${e.toString()}',
       };
+    }
+  }
+
+  /// GET /api/chapters is a raw array. Older responses use {success, data}.
+  List<dynamic>? _asList(dynamic decoded) {
+    if (decoded is List) return decoded;
+    if (decoded is Map && decoded['success'] != false && decoded['data'] is List) {
+      return decoded['data'] as List;
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? _asObject(dynamic decoded) {
+    if (decoded is! Map) return null;
+    if (decoded['success'] == false) return null;
+    if (decoded['data'] is Map) {
+      return Map<String, dynamic>.from(decoded['data'] as Map);
+    }
+    if (decoded['id'] != null) return Map<String, dynamic>.from(decoded);
+    return null;
+  }
+
+  /// Chapter detail no longer embeds sections. Load GET /api/sections?chapterId=.
+  Future<void> _attachSections(Map<String, dynamic> chapter) async {
+    final existing = chapter['sections'];
+    if (existing is List && existing.isNotEmpty) return;
+    final id = chapter['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final result = await SectionsService().getSectionsByChapterId(id);
+    if (result['success'] == true && result['data'] is List) {
+      chapter['sections'] = result['data'];
     }
   }
 }
@@ -233,12 +268,12 @@ class Chapter {
 
     return Chapter(
       id: json['id'] ?? json['_id'] ?? '',
-      title: json['title'] ?? '',
+      title: json['title'] ?? json['name'] ?? '',
       description: json['description'] ?? '',
-      chapterNumber: json['chapterNumber'] ?? 0,
+      chapterNumber: json['chapterNumber'] ?? json['order'] ?? 0,
       imageUrl: json['imageUrl'],
-      order: json['order'] ?? 0,
-      active: json['active'] ?? true,
+      order: json['order'] ?? json['chapterNumber'] ?? 0,
+      active: json['active'] ?? json['isActive'] ?? true,
       airlineId: json['airlineId'] ?? '',
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'])

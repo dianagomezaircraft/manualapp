@@ -4,7 +4,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/biometric_service.dart';
-import 'category_screen.dart';
+import 'home_hub_screen.dart';
 import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -71,7 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => CategoryScreen(userName: userName),
+            builder: (context) => HomeHubScreen(userName: userName),
           ),
         );
       } else {
@@ -127,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => CategoryScreen(userName: userName),
+          builder: (context) => HomeHubScreen(userName: userName),
         ),
       );
     } else {

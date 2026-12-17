@@ -20,13 +20,11 @@ class AirlineService {
     }
 
     final decoded = jsonDecode(response.body);
-
-    if (decoded['success'] != true || decoded['data'] == null) {
-      throw Exception('Invalid airlines response');
-    }
-
-    final List<dynamic> airlinesData = decoded['data'];
-    return airlinesData.map((json) => Airline.fromJson(json)).toList();
+    final airlinesData = _asList(decoded);
+    return airlinesData
+        .whereType<Map>()
+        .map((json) => Airline.fromJson(Map<String, dynamic>.from(json)))
+        .toList();
   }
 
   // Get airline by ID
@@ -47,11 +45,32 @@ class AirlineService {
     }
 
     final decoded = jsonDecode(response.body);
-
-    if (decoded['success'] != true || decoded['data'] == null) {
+    final airline = _asObject(decoded);
+    if (airline == null) {
       throw Exception('Invalid airline response');
     }
+    return Airline.fromJson(airline);
+  }
 
-    return Airline.fromJson(decoded['data']);
+  /// GET /api/airlines is a raw array. Older responses use {success, data}.
+  List<dynamic> _asList(dynamic decoded) {
+    if (decoded is List) return decoded;
+    if (decoded is Map && decoded['success'] == false) {
+      throw Exception(decoded['error']?.toString() ?? 'Invalid airlines response');
+    }
+    if (decoded is Map && decoded['data'] is List) {
+      return decoded['data'] as List;
+    }
+    throw Exception('Invalid airlines response');
+  }
+
+  Map<String, dynamic>? _asObject(dynamic decoded) {
+    if (decoded is! Map) return null;
+    if (decoded['success'] == false) return null;
+    if (decoded['data'] is Map) {
+      return Map<String, dynamic>.from(decoded['data'] as Map);
+    }
+    if (decoded['id'] != null) return Map<String, dynamic>.from(decoded);
+    return null;
   }
 }

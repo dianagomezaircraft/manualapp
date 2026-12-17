@@ -6,8 +6,23 @@ import '../config/api_config.dart';
 class SectionsService {
   final AuthService _authService = AuthService();
 
+  /// GET /api/sections?chapterId= — list documented by the current API.
+  Future<Map<String, dynamic>> getSectionsByChapterId(String chapterId) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/sections').replace(
+      queryParameters: {'chapterId': chapterId},
+    );
+    return _get(uri, 'Failed to fetch sections');
+  }
+
   // Get section by ID
   Future<Map<String, dynamic>> getSectionById(String sectionId) async {
+    return _get(
+      Uri.parse('${ApiConfig.baseUrl}/sections/$sectionId'),
+      'Failed to fetch section',
+    );
+  }
+
+  Future<Map<String, dynamic>> _get(Uri uri, String fallbackError) async {
     try {
       final accessToken = await _authService.getAccessToken();
 
@@ -19,7 +34,7 @@ class SectionsService {
       }
 
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/sections/$sectionId'),
+        uri,
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $accessToken',
@@ -37,14 +52,14 @@ class SectionsService {
         } else {
           return {
             'success': false,
-            'error': responseData['error'] ?? 'Failed to fetch section',
+            'error': responseData['error'] ?? fallbackError,
           };
         }
       } else if (response.statusCode == 401) {
         final refreshResult = await _authService.refreshAccessToken();
 
         if (refreshResult['success'] == true) {
-          return await getSectionById(sectionId);
+          return await _get(uri, fallbackError);
         } else {
           return {
             'success': false,
@@ -56,11 +71,11 @@ class SectionsService {
         final error = jsonDecode(response.body);
         return {
           'success': false,
-          'error': error['error'] ?? error['message'] ?? 'Failed to fetch section',
+          'error': error['error'] ?? error['message'] ?? fallbackError,
         };
       }
     } catch (e) {
-      print('Get section by ID error: $e');
+      print('Get section error: $e');
       return {
         'success': false,
         'error': 'Network error: ${e.toString()}',
