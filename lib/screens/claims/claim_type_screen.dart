@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/claim.dart';
 import '../../services/claims_service.dart';
 import '../../theme/claims_theme.dart';
+import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
 import 'claim_report_screen.dart';
 
@@ -14,7 +15,7 @@ class ClaimTypeScreen extends StatefulWidget {
 }
 
 class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
-  ClaimType? _selected = ClaimType.majorLoss;
+  ClaimType? _selected;
   List<ClaimType> _types = ClaimType.values;
 
   @override
@@ -29,46 +30,101 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
       return;
     }
     setState(() {
-      _types = result.data!;
-      if (_selected == null || !_types.contains(_selected)) {
-        _selected = _types.first;
-      }
+      // Same order as Propuesta 2: Major Loss, Incident, Injuries, Liability.
+      _types = [...result.data!]..sort((a, b) => a.index.compareTo(b.index));
+      if (_selected != null && !_types.contains(_selected)) _selected = null;
     });
+  }
+
+  Widget _continueBar() {
+    return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Opacity(
+                opacity: _selected == null ? 0.5 : 1,
+                child: NavyButton(
+                  label: 'Continue',
+                  onPressed: () {
+                    if (_selected == null) return;
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ClaimReportScreen(type: _selected!),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
   }
 
   @override
   Widget build(BuildContext context) {
+    // On very short screens (e.g. 320x568) the button scrolls with the list.
+    final compact = MediaQuery.of(context).size.height < 640;
     return Scaffold(
       backgroundColor: ClaimsTheme.page,
+      bottomNavigationBar: const AppBottomNavigation(
+        selectedIndex: -1,
+        showIndicator: true,
+      ),
       body: Column(
         children: [
-          const ClaimsP2Header(
-            selected: ClaimsP2Tab.report,
-            subtitle: ClaimsTheme.p2Subtitle,
-          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              padding: EdgeInsets.zero,
               children: [
-                const Text(
-                  'START A REPORT',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 11,
-                    letterSpacing: 0.8,
-                    color: ClaimsTheme.gold,
-                  ),
+                const ClaimsP2Header(
+                  selected: ClaimsP2Tab.report,
+                  subtitle: ClaimsTheme.p2Subtitle,
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Choose claim type',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontWeight: FontWeight.w800,
-                    fontSize: 28,
-                    color: ClaimsTheme.navy,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'START A REPORT',
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              letterSpacing: 0.8,
+                              color: Color(0xFF8A5A1E),
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Choose claim type',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontWeight: FontWeight.w800,
+                                fontSize: 28,
+                                color: ClaimsTheme.navy,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14, right: 8),
+                      child: Image.asset('assets/p2/p2_header_shield.png',
+                          width: 28),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -86,27 +142,14 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
                     selected: _selected == type,
                     onTap: () => setState(() => _selected = type),
                   ),
+                if (compact) _continueBar(),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: NavyButton(
-                label: 'Continue',
-                onPressed: () {
-                  if (_selected == null) return;
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ClaimReportScreen(type: _selected!),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
+          if (!compact) _continueBar(),
         ],
       ),
     );
@@ -127,24 +170,29 @@ class _TypeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected ? ClaimsTheme.navy : Colors.grey.shade300,
-              width: selected ? 1.6 : 1,
+              color: selected ? ClaimsTheme.navy : Colors.transparent,
+              width: 1.6,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(_icon, color: ClaimsTheme.gold, size: 24),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,9 +201,9 @@ class _TypeRow extends StatelessWidget {
                       type.pickerTitle,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                        color: ClaimsTheme.navy,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                        color: Color(0xFF1B1B1B),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -165,7 +213,7 @@ class _TypeRow extends StatelessWidget {
                           : type.pickerBody,
                       style: TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 13,
+                        fontSize: 14,
                         height: 1.35,
                         color: Colors.grey[600],
                       ),
@@ -177,7 +225,7 @@ class _TypeRow extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                          fontSize: 14,
                           color: ClaimsTheme.gold,
                         ),
                       ),
@@ -185,6 +233,8 @@ class _TypeRow extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
+              Image.asset(_iconAsset, width: _iconWidth, fit: BoxFit.contain),
             ],
           ),
         ),
@@ -192,16 +242,18 @@ class _TypeRow extends StatelessWidget {
     );
   }
 
-  IconData get _icon {
+  String get _iconAsset {
     switch (type) {
       case ClaimType.majorLoss:
-        return Icons.warning_amber_rounded;
+        return 'assets/p2/p2_claims.png';
       case ClaimType.incident:
-        return Icons.flight;
+        return 'assets/p2/p2_incident.png';
       case ClaimType.injuries:
-        return Icons.personal_injury_outlined;
+        return 'assets/p2/p2_injuries.png';
       case ClaimType.liability:
-        return Icons.gavel_outlined;
+        return 'assets/p2/p2_liability.png';
     }
   }
+
+  double get _iconWidth => type == ClaimType.majorLoss ? 40 : 30;
 }

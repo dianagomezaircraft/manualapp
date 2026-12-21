@@ -42,67 +42,139 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.showBack) return _formHeader();
+    return Column(
+      children: [
+        Stack(
+          children: [
+            Positioned.fill(
+              bottom: 28,
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: ClaimsTheme.navy,
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: Radius.circular(28),
+                    bottomRight: Radius.circular(28),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 12, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (widget.showBack)
+                                IconButton(
+                                  icon: const Icon(Icons.arrow_back,
+                                      color: Colors.white),
+                                  onPressed: () => Navigator.pop(context),
+                                )
+                              else
+                                const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Hi $_name!',
+                                  style: ClaimsTheme.title.copyWith(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              if (!widget.showBack)
+                                Image.asset(
+                                  'assets/logoWhite.png',
+                                  height: 40,
+                                  errorBuilder: (_, __, ___) =>
+                                      const SizedBox.shrink(),
+                                ),
+                            ],
+                          ),
+                          if (widget.subtitle != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                  left: 12, top: 8, right: 4),
+                              child: Text(
+                                widget.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontFamily: 'Inter',
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _tabsCard(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  /// Cabecera de formularios en Propuesta 2: franja azul plana y una sola
+  /// píldora blanca con la pestaña activa resaltada en azul claro.
+  Widget _formHeader() {
     return ColoredBox(
       color: ClaimsTheme.navy,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 16, 14),
+          padding: const EdgeInsets.fromLTRB(8, 4, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  if (widget.showBack)
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () => Navigator.pop(context),
-                    )
-                  else
-                    const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    onPressed: () => Navigator.pop(context),
+                  ),
                   Expanded(
                     child: Text(
                       'Hi $_name!',
-                      style: ClaimsTheme.title.copyWith(fontSize: 26),
+                      style: ClaimsTheme.title.copyWith(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                  if (!widget.showBack)
-                    Image.asset(
-                      'assets/logoWhite.png',
-                      height: 28,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
                 ],
               ),
-              if (widget.subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, bottom: 10, right: 8),
-                  child: Text(
-                    widget.subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontFamily: 'Inter',
-                      fontSize: 13,
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(height: 8),
+              const SizedBox(height: 8),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.only(left: 8),
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(28),
                   ),
                   child: Row(
                     children: [
-                      _tab('Report claim', ClaimsP2Tab.report),
-                      _tab('My claims', ClaimsP2Tab.mine),
-                      _tab('Contact', ClaimsP2Tab.contact, icon: Icons.phone_outlined),
+                      _pillTab('Report claim', ClaimsP2Tab.report),
+                      _pillTab('My claims', ClaimsP2Tab.mine),
+                      _pillTab('Contact', ClaimsP2Tab.contact),
                     ],
                   ),
                 ),
@@ -114,36 +186,95 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
     );
   }
 
-  Widget _tab(String label, ClaimsP2Tab tab, {IconData? icon}) {
+  Widget _pillTab(String label, ClaimsP2Tab tab) {
     final on = widget.selected == tab;
     return Expanded(
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => _go(tab),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
-            color: on ? ClaimsTheme.navy : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+            color: on ? const Color(0xFFE3E9F5) : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
           ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 14,
+              color: ClaimsTheme.ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabsCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.10),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _tab('Report claim', ClaimsP2Tab.report),
+          _divider(),
+          _tab('My claims', ClaimsP2Tab.mine),
+          _divider(),
+          _tab('Contact', ClaimsP2Tab.contact, phone: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _divider() => Container(
+        width: 1,
+        height: 26,
+        color: const Color(0xFFE3E6EB),
+      );
+
+  Widget _tab(String label, ClaimsP2Tab tab, {bool phone = false}) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _go(tab),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (icon != null) ...[
-                Icon(icon, size: 14, color: on ? Colors.white : ClaimsTheme.navy),
-                const SizedBox(width: 4),
-              ],
               Flexible(
                 child: Text(
                   label,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontFamily: 'Inter',
                     fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: on ? Colors.white : ClaimsTheme.navy,
+                    fontSize: 14,
+                    color: ClaimsTheme.navy,
                   ),
                 ),
               ),
+              if (phone) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.phone_outlined,
+                    size: 16, color: ClaimsTheme.navy),
+              ],
             ],
           ),
         ),
@@ -224,8 +355,8 @@ class StepProgressBar extends StatelessWidget {
               style: const TextStyle(
                 fontFamily: 'Inter',
                 fontWeight: FontWeight.w800,
-                fontSize: 28,
-                color: ClaimsTheme.navy,
+                fontSize: 30,
+                color: ClaimsTheme.ink,
               ),
             ),
           ],
@@ -234,12 +365,12 @@ class StepProgressBar extends StatelessWidget {
             children: [
               Text(
                 'STEP $step OF $total',
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'Inter',
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
                   letterSpacing: 0.4,
-                  color: Colors.grey[600],
+                  color: ClaimsTheme.gold,
                 ),
               ),
               const Spacer(),
@@ -248,21 +379,31 @@ class StepProgressBar extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontWeight: FontWeight.w600,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: Colors.grey[600],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: step / total,
-              minHeight: 4,
-              color: ClaimsTheme.gold,
-              backgroundColor: ClaimsTheme.goldTrack,
-            ),
+          const SizedBox(height: 8),
+          // Barra segmentada como en Propuesta 2: un tramo por paso.
+          Row(
+            children: [
+              for (var i = 1; i <= total; i++) ...[
+                if (i > 1) const SizedBox(width: 4),
+                Expanded(
+                  child: Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: i <= step
+                          ? ClaimsTheme.gold
+                          : const Color(0xFFD9DCE1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -301,12 +442,21 @@ class FieldLabel extends StatelessWidget {
         text: TextSpan(
           style: const TextStyle(
             fontFamily: 'Inter',
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: ClaimsTheme.navy,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: ClaimsTheme.ink,
           ),
           children: [
-            TextSpan(text: text),
+            TextSpan(text: text.replaceAll('(optional)', '')),
+            if (text.contains('(optional)'))
+              const TextSpan(
+                text: '(optional)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF6B7280),
+                ),
+              ),
             if (required)
               const TextSpan(
                 text: '*',
@@ -560,7 +710,7 @@ class InfoBanner extends StatelessWidget {
   const InfoBanner({
     super.key,
     required this.text,
-    this.color = const Color(0xFFFFF6E5),
+    this.color = const Color(0xFFFDF3E0),
     this.iconColor = ClaimsTheme.gold,
     this.icon = Icons.info_outline,
   });
@@ -572,27 +722,47 @@ class InfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Propuesta 2: si el texto trae dos partes, la primera va en negrita.
+    final nl = text.indexOf('\n');
+    final head = nl > 0 ? text.substring(0, nl) : null;
+    final body = nl > 0 ? text.substring(nl + 1) : text;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2C98F)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: iconColor, size: 20),
-          const SizedBox(width: 8),
+          Icon(icon, color: iconColor, size: 24),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
-                height: 1.35,
-                color: ClaimsTheme.navy,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (head != null)
+                  Text(
+                    head,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: ClaimsTheme.ink,
+                    ),
+                  ),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    height: 1.35,
+                    color: ClaimsTheme.ink,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -675,6 +845,124 @@ class P2StageBar extends StatelessWidget {
         border: Border.all(
           color: on ? ClaimsTheme.navy : const Color(0xFFD8DDE3),
           width: 2,
+        ),
+      ),
+    );
+  }
+}
+
+/// Caja con borde punteado (Propuesta 2: "Add photo" y "Attach a file").
+class DashedBox extends StatelessWidget {
+  const DashedBox({
+    super.key,
+    required this.child,
+    this.color = ClaimsTheme.ink,
+    this.fill,
+    this.radius = 12,
+  });
+
+  final Widget child;
+  final Color color;
+  final Color? fill;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _DashedPainter(color: color, radius: radius),
+      child: Container(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _DashedPainter extends CustomPainter {
+  _DashedPainter({required this.color, required this.radius});
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Offset.zero & size,
+        Radius.circular(radius),
+      ));
+    for (final m in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < m.length) {
+        canvas.drawPath(m.extractPath(d, d + 6), paint);
+        d += 10;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedPainter old) =>
+      old.color != color || old.radius != radius;
+}
+
+/// Nota fuera de la tarjeta, con barra a la izquierda (Propuesta 2, Files).
+class NoteBar extends StatelessWidget {
+  const NoteBar({
+    super.key,
+    required this.text,
+    this.color = const Color(0xFFFDF3E0),
+    this.barColor = ClaimsTheme.gold,
+    this.icon = Icons.warning_amber_rounded,
+  });
+
+  final String text;
+  final Color color;
+  final Color barColor;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: barColor),
+              Expanded(
+                child: Container(
+                  color: color,
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(icon, color: barColor, size: 24),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          text,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 15,
+                            height: 1.3,
+                            color: ClaimsTheme.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

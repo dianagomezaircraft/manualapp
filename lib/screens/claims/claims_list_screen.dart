@@ -208,7 +208,10 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: const AppBottomNavigation(selectedIndex: -1),
+      bottomNavigationBar: const AppBottomNavigation(
+        selectedIndex: -1,
+        showIndicator: true,
+      ),
     );
   }
 

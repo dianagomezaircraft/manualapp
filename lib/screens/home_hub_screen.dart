@@ -57,7 +57,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 28, 20, 12),
-                child: Column(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -70,8 +72,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    
                   ],
+                ),
                 ),
               ),
               Expanded(
@@ -89,7 +91,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       _hubCard(
                         title: 'CLAIMS MANUAL',
                         subtitle: 'Loss prevention manual, key steps and contacts',
-                        icon: Icons.menu_book_outlined,
+                        iconAsset: 'assets/p2/p2_claims_manual.png',
                         onTap: () {
                           Navigator.push(
                             context,
@@ -103,7 +105,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       _hubCard(
                         title: 'TRAINING',
                         subtitle: 'Aviation courses',
-                        icon: Icons.flight_takeoff,
+                        iconAsset: 'assets/p2/p2_training.png',
                         onTap: () {
                           Navigator.push(
                             context,
@@ -117,7 +119,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                         _hubCard(
                           title: 'CLAIMS',
                           subtitle: 'Report an incident and track your claims',
-                          icon: Icons.assignment_outlined,
+                          iconAsset: 'assets/p2/p2_claims.png',
                           onTap: () {
                             Navigator.push(
                               context,
@@ -156,14 +158,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           Icon(
             selected ? Icons.star : Icons.star_border,
             color: selected ? ClaimsTheme.gold : Colors.grey,
-            size: 26,
+            size: 30,
           ),
           const SizedBox(height: 4),
           Text(
             label,
             style: const TextStyle(
               color: Colors.grey,
-              fontSize: 10,
+              fontSize: 12,
               fontFamily: 'Inter',
             ),
           ),
@@ -175,7 +177,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   Widget _hubCard({
     required String title,
     required String subtitle,
-    required IconData icon,
+    required String iconAsset,
     required VoidCallback onTap,
   }) {
     return Container(
@@ -197,7 +199,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 16, 22),
+            padding: const EdgeInsets.fromLTRB(22, 30, 18, 30),
             child: Row(
               children: [
                 Expanded(
@@ -207,7 +209,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       Text(
                         title,
                         style: const TextStyle(
-                          fontSize: 15,
+                          fontSize: 18,
                           fontWeight: FontWeight.w800,
                           fontFamily: 'Inter',
                           letterSpacing: 0.4,
@@ -218,7 +220,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       Text(
                         subtitle,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontFamily: 'Inter',
                           color: Colors.grey[600],
                           height: 1.35,
@@ -227,7 +229,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     ],
                   ),
                 ),
-                Icon(icon, color: ClaimsTheme.gold, size: 28),
+                Image.asset(iconAsset, width: 46, fit: BoxFit.contain),
               ],
             ),
           ),

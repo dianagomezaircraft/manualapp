@@ -264,25 +264,36 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: ClaimsTheme.page,
+      backgroundColor: ClaimsTheme.formPage,
       body: Column(
         children: [
-          const ClaimsP2Header(
-            selected: ClaimsP2Tab.report,
-            showBack: true,
-          ),
-          StepProgressBar(
-            step: _step,
-            total: _total,
-            caption: widget.type.eyebrow,
-            title: _title,
-          ),
+          // Cabecera y barra de progreso dentro del scroll para que en
+          // pantallas pequeñas (320x568) quede espacio para el formulario.
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              padding: EdgeInsets.zero,
               children: [
-                if (_bannerError != null) ErrorBanner(text: _bannerError!),
-                WhiteCard(child: _stepBody()),
+                const ClaimsP2Header(
+                  selected: ClaimsP2Tab.report,
+                  showBack: true,
+                ),
+                StepProgressBar(
+                  step: _step,
+                  total: _total,
+                  caption: widget.type.eyebrow,
+                  title: _title,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_bannerError != null)
+                        ErrorBanner(text: _bannerError!),
+                      ..._bodyWithNote(),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -297,21 +308,72 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                         child: CircularProgressIndicator(color: ClaimsTheme.navy),
                       ),
                     )
-                  : FormNavBar(
-                      onContinue: () {
-                        _continue();
-                      },
-                      onBack:
-                          _step == 1 ? null : () => setState(() => _step -= 1),
-                      continueLabel:
-                          _step == _total ? 'Submit claim' : 'Continue',
-                      showArrow: _step != _total,
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FormNavBar(
+                          onContinue: () {
+                            _continue();
+                          },
+                          onBack: _step == 1
+                              ? null
+                              : () => setState(() => _step -= 1),
+                          continueLabel:
+                              _step == _total ? 'Submit claim' : 'Continue',
+                          showArrow: _step != _total,
+                        ),
+                        Container(
+                          width: 110,
+                          height: 4,
+                          margin: const EdgeInsets.only(top: 14),
+                          decoration: BoxDecoration(
+                            color: ClaimsTheme.navy,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ],
                     ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget? _outsideNote;
+
+  /// Selectores de fecha y hora con los colores de la app (no el morado).
+  Widget _pickerTheme(BuildContext context, Widget? child) {
+    final base = Theme.of(context);
+    return Theme(
+      data: base.copyWith(
+        colorScheme: base.colorScheme.copyWith(
+          primary: ClaimsTheme.navy,
+          onPrimary: Colors.white,
+          primaryContainer: const Color(0xFFE3E9F5),
+          onPrimaryContainer: ClaimsTheme.navy,
+          surface: Colors.white,
+          onSurface: ClaimsTheme.ink,
+          secondary: ClaimsTheme.gold,
+        ),
+        dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+        datePickerTheme: const DatePickerThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+        ),
+        timePickerTheme: const TimePickerThemeData(
+          backgroundColor: Colors.white,
+        ),
+      ),
+      child: child!,
+    );
+  }
+
+  /// Tarjeta blanca del paso; en Files la nota va fuera de la tarjeta.
+  List<Widget> _bodyWithNote() {
+    _outsideNote = null;
+    final card = WhiteCard(child: _stepBody());
+    return [card, if (_outsideNote != null) _outsideNote!];
   }
 
   Widget _stepBody() {
@@ -366,9 +428,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Your details',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         Text(
@@ -400,9 +462,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'When and where',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         Row(
@@ -424,6 +486,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                         initialDate: _draft.date ?? now,
                         firstDate: DateTime(now.year - 5),
                         lastDate: now,
+                        builder: _pickerTheme,
                       );
                       if (picked != null) setState(() => _draft.date = picked);
                     },
@@ -444,6 +507,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                       final t = await showTimePicker(
                         context: context,
                         initialTime: TimeOfDay.now(),
+                        builder: _pickerTheme,
                       );
                       if (t != null) {
                         setState(() {
@@ -460,7 +524,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
         const FieldLabel('Location', required: true),
         _text((v) => _draft.location = v, _draft.location,
-            'Miami International Airport (MIA)'),
+            'Miami International Airport (MIA)',
+            suffix: const Icon(Icons.location_on_outlined,
+                size: 22, color: Color(0xFF6B7280))),
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
@@ -480,9 +546,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           required ? 'Aircraft and category' : 'Aircraft',
           style: const TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         if (!required)
@@ -531,6 +597,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ],
         ),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
               child: Column(
@@ -583,9 +650,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Authorities',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Were the authorities notified?', required: true),
@@ -606,9 +673,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Damage',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Describe the damage', required: true),
@@ -628,9 +695,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Third party and authorities',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Is a third party involved?', required: true),
@@ -665,9 +732,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'What happened',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         FieldLabel('What happened?', required: true),
@@ -707,9 +774,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'People and authorities',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Were there people injured?', required: true),
@@ -746,9 +813,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Injured person',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel("Injured person's name(optional)"),
@@ -799,9 +866,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Injuries',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Describe the injuries', required: true),
@@ -831,9 +898,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Third party',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('Name', required: true),
@@ -861,9 +928,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Claim',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         const FieldLabel('What damage did they suffer?', required: true),
@@ -890,6 +957,12 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   }
 
   Widget _files(String note, {bool gold = false}) {
+    _outsideNote = NoteBar(
+      text: note,
+      color: gold ? const Color(0xFFFDF3E0) : const Color(0xFFE8F1FB),
+      barColor: gold ? ClaimsTheme.gold : const Color(0xFF5B8DEF),
+      icon: gold ? Icons.warning_amber_rounded : Icons.info_outline,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -897,81 +970,129 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           'Attachments',
           style: TextStyle(
             fontFamily: 'Inter',
-            fontWeight: FontWeight.w800,
-            fontSize: 16,
-            color: ClaimsTheme.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: ClaimsTheme.ink,
           ),
         ),
         Text(
           widget.type == ClaimType.liability
               ? 'Add the written claim if you have it.'
               : 'Everything here is optional.',
-          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+          style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: Colors.grey[600]),
         ),
         const FieldLabel('Photos(optional)'),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
             _addPhoto(),
             ..._draft.photos.map(_photoChip),
           ],
         ),
+        const SizedBox(height: 8),
         Text(
           '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each',
-          style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: Colors.grey[500]),
+          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
         ),
         const FieldLabel('Other files(optional)'),
-        ..._draft.files.map((f) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.picture_as_pdf, color: ClaimsTheme.navy),
-              title: Text(f.name, style: const TextStyle(fontFamily: 'Inter', fontSize: 13)),
-              subtitle: Text(f.sizeLabel),
-              trailing: IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() => _draft.files.remove(f)),
+        ..._draft.files.map(_fileRow),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _pickFiles(photosOnly: false),
+          child: const DashedBox(
+            child: SizedBox(
+              height: 52,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.attach_file, color: ClaimsTheme.ink, size: 22),
+                  SizedBox(width: 6),
+                  Text(
+                    'Attach a file',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      color: ClaimsTheme.ink,
+                    ),
+                  ),
+                ],
               ),
-            )),
-        OutlinedButton.icon(
-          onPressed: () => _pickFiles(photosOnly: false),
-          icon: const Icon(Icons.attach_file),
-          label: const Text('Attach a file'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: ClaimsTheme.navy,
-            minimumSize: const Size(double.infinity, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        InfoBanner(
-          text: note,
-          color: gold ? ClaimsTheme.goldTrack.withValues(alpha: 0.55) : const Color(0xFFE8F1FB),
-          iconColor: gold ? ClaimsTheme.gold : const Color(0xFF5B8DEF),
-          icon: gold ? Icons.warning_amber_rounded : Icons.info_outline,
         ),
       ],
     );
   }
 
-  Widget _addPhoto() {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: InkWell(
-        onTap: () => _pickFiles(photosOnly: true),
-        child: Container(
-          width: 88,
-          height: 88,
-          decoration: BoxDecoration(
-            color: ClaimsTheme.goldTrack.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: ClaimsTheme.goldTrack),
+  Widget _fileRow(ClaimAttachment f) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F5F8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFDDE1E7)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.insert_drive_file_outlined,
+              color: ClaimsTheme.ink, size: 26),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: ClaimsTheme.ink,
+                  ),
+                ),
+                Text(
+                  f.sizeLabel,
+                  style: TextStyle(
+                      fontFamily: 'Inter', fontSize: 13, color: Colors.grey[600]),
+                ),
+              ],
+            ),
           ),
-          child: const Column(
+          IconButton(
+            icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
+            onPressed: () => setState(() => _draft.files.remove(f)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _addPhoto() {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _pickFiles(photosOnly: true),
+      child: const DashedBox(
+        color: ClaimsTheme.gold,
+        fill: Color(0xFFFBF5EC),
+        child: SizedBox(
+          width: 92,
+          height: 92,
+          child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(Icons.photo_camera_outlined, color: ClaimsTheme.gold),
-              SizedBox(height: 4),
+              SizedBox(height: 6),
               Text('Add photo',
                   style: TextStyle(
-                      fontFamily: 'Inter', fontSize: 11, color: ClaimsTheme.navy)),
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: ClaimsTheme.ink)),
             ],
           ),
         ),
@@ -980,39 +1101,36 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   }
 
   Widget _photoChip(ClaimAttachment a) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Stack(
-        children: [
-          Container(
-            width: 88,
-            height: 88,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: Colors.grey[300],
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: a.bytes == null
-                ? const Icon(Icons.image, color: Colors.white)
-                : Image.memory(
-                    Uint8List.fromList(a.bytes!),
-                    fit: BoxFit.cover,
-                  ),
+    return Stack(
+      children: [
+        Container(
+          width: 92,
+          height: 92,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFFD9DDE3),
+            borderRadius: BorderRadius.circular(12),
           ),
-          Positioned(
-            top: 4,
-            right: 4,
-            child: GestureDetector(
-              onTap: () => setState(() => _draft.photos.remove(a)),
-              child: const CircleAvatar(
-                radius: 10,
-                backgroundColor: ClaimsTheme.navy,
-                child: Icon(Icons.close, size: 12, color: Colors.white),
-              ),
+          child: a.bytes == null
+              ? const Icon(Icons.image, color: Colors.white)
+              : Image.memory(
+                  Uint8List.fromList(a.bytes!),
+                  fit: BoxFit.cover,
+                ),
+        ),
+        Positioned(
+          top: 4,
+          right: 4,
+          child: GestureDetector(
+            onTap: () => setState(() => _draft.photos.remove(a)),
+            child: const CircleAvatar(
+              radius: 11,
+              backgroundColor: Color(0xFF4B5563),
+              child: Icon(Icons.close, size: 14, color: Colors.white),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1075,14 +1193,20 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     String hint, {
     TextInputType type = TextInputType.text,
     Key? fieldKey,
+    Widget? suffix,
   }) {
     return TextFormField(
       key: fieldKey,
       initialValue: value,
       keyboardType: type,
       onChanged: onChanged,
-      style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
-      decoration: ClaimsTheme.field(hint),
+      style: const TextStyle(
+          fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
+      decoration: ClaimsTheme.field(hint).copyWith(
+        suffixIcon: suffix,
+        suffixIconConstraints:
+            const BoxConstraints(minWidth: 28, minHeight: 20),
+      ),
     );
   }
 
@@ -1093,12 +1217,14 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       onChanged: onChanged,
       maxLines: 4,
       maxLength: max,
-      style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
+      style: const TextStyle(
+          fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
       decoration: ClaimsTheme.field(hint).copyWith(
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+        enabledBorder: UnderlineInputBorder(
           borderSide: BorderSide(
-              color: error ? const Color(0xFFE24C4B) : Colors.grey.shade300),
+            color: error ? const Color(0xFFE24C4B) : const Color(0xFF9AA0A8),
+            width: error ? 1.6 : 1.2,
+          ),
         ),
       ),
     );
@@ -1128,9 +1254,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         decoration: ClaimsTheme.field('').copyWith(
           suffixIcon: Icon(icon, size: 18, color: Colors.grey[600]),
         ),
-        child: Text(
-          value.isEmpty ? '' : value,
-          style: const TextStyle(fontFamily: 'Inter', fontSize: 15),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value.isEmpty ? ' ' : value,
+            maxLines: 1,
+            style: const TextStyle(
+                fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
+          ),
         ),
       ),
     );
