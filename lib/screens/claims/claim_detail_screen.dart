@@ -1,5 +1,8 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/claim.dart';
 import '../../services/auth_service.dart';
@@ -23,7 +26,6 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
   String? _error;
   String? _actionError;
   bool _isAdmin = false;
-  final Map<String, String> _signedUrls = {};
 
   @override
   void initState() {
@@ -53,7 +55,6 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
       return;
     }
     final claim = result.data!;
-    await _resolveUrls(claim);
     if (!mounted) return;
     setState(() {
       _claim = claim;
@@ -61,22 +62,66 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
     });
   }
 
-  Future<void> _resolveUrls(Claim claim) async {
-    for (final a in claim.attachments) {
-      final key = a.id ?? a.name;
-      if (a.url != null && a.url!.isNotEmpty) {
-        _signedUrls[key] = a.url!;
-        continue;
-      }
-      if (a.id == null || a.id!.isEmpty) continue;
-      final url = await ClaimsService.instance.attachmentUrl(
-        claimId: claim.id,
-        attachmentId: a.id!,
-      );
-      if (url.success && url.data != null) {
-        _signedUrls[a.id!] = url.data!;
-      }
+  bool get _canUpload {
+    final status = _claim?.status;
+    return status == ClaimStatus.open || status == ClaimStatus.awaitingYou;
+  }
+
+  bool get _canDelete => _claim?.status == ClaimStatus.open;
+
+  Future<String?> _freshUrl(ClaimAttachment attachment) async {
+    if (attachment.hasFreshUrl) return attachment.url;
+    final claim = _claim;
+    if (claim == null || attachment.id == null || attachment.id!.isEmpty) {
+      return attachment.url;
     }
+    final result = await ClaimsService.instance.attachmentUrl(
+      claimId: claim.id,
+      attachmentId: attachment.id!,
+    );
+    if (result.success && result.data != null && result.data!.isNotEmpty) {
+      return result.data;
+    }
+    return attachment.url;
+  }
+
+  Future<void> _openAttachment(ClaimAttachment attachment) async {
+    setState(() {
+      _updating = true;
+      _actionError = null;
+    });
+    final url = await _freshUrl(attachment);
+    if (!mounted) return;
+    setState(() => _updating = false);
+    final uri = url == null ? null : Uri.tryParse(url);
+    if (uri == null ||
+        !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (!mounted) return;
+      setState(() => _actionError = 'Could not open the file.');
+    }
+  }
+
+  Future<void> _deleteAttachment(ClaimAttachment attachment) async {
+    final claim = _claim;
+    if (claim == null ||
+        !_canDelete ||
+        attachment.id == null ||
+        attachment.id!.isEmpty ||
+        _updating) {
+      return;
+    }
+    setState(() => _updating = true);
+    final result = await ClaimsService.instance.deleteAttachment(
+      claimId: claim.id,
+      attachmentId: attachment.id!,
+    );
+    if (!mounted) return;
+    setState(() => _updating = false);
+    if (!result.success || result.data == null) {
+      setState(() => _actionError = result.error);
+      return;
+    }
+    setState(() => _claim = result.data);
   }
 
   List<ClaimStatus> _nextStatuses(ClaimStatus current) {
@@ -122,19 +167,34 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
 
   Future<void> _addFile({required bool photo}) async {
     final claim = _claim;
-    if (claim == null || _updating) return;
-    setState(() => _updating = true);
-    final attachment = ClaimAttachment(
-      name: photo
-          ? 'photo_${claim.attachments.length + 1}.jpg'
-          : 'attachment_${claim.attachments.length + 1}.pdf',
-      sizeLabel: photo ? '' : '120 KB',
-      isPhoto: photo,
-      mimeType: photo ? 'image/jpeg' : 'application/pdf',
+    if (claim == null || _updating || !_canUpload) return;
+    final picked = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      withData: true,
+      type: FileType.custom,
+      allowedExtensions: photo
+          ? const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif']
+          : const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'pdf'],
     );
-    final result = await ClaimsService.instance.addAttachments(
-      id: claim.id,
-      attachments: [attachment],
+    if (picked == null || !mounted) return;
+    final files = <ClaimAttachment>[];
+    for (final file in picked.files) {
+      final bytes = file.bytes;
+      if (bytes == null) continue;
+      files.add(ClaimAttachment(
+        name: file.name,
+        sizeLabel: '',
+        isPhoto: photo || !file.name.toLowerCase().endsWith('.pdf'),
+        bytes: bytes,
+        path: kIsWeb ? null : file.path,
+      ));
+    }
+    if (files.isEmpty) return;
+    setState(() => _updating = true);
+    final result = await ClaimsService.instance.uploadFiles(
+      claimId: claim.id,
+      files: files,
+      alreadyAttached: claim.attachments.length,
     );
     if (!mounted) return;
     setState(() => _updating = false);
@@ -331,29 +391,37 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                 const SizedBox(width: 8),
                             itemBuilder: (_, i) {
                               final a = thumbs[i];
-                              final url = _signedUrls[a.id ?? a.name] ?? a.url;
-                              return ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: SizedBox(
-                                  width: 96,
-                                  height: 72,
-                                  child: url == null || url.isEmpty
-                                      ? ColoredBox(
-                                          color: const Color(0xFFE8EEF5),
-                                          child: Icon(Icons.photo_outlined,
-                                              color: Colors.grey[500]),
-                                        )
-                                      : Image.network(
-                                          url,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) =>
-                                              ColoredBox(
+                              final url = a.hasFreshUrl ? a.url : null;
+                              return InkWell(
+                                onTap: () => _openAttachment(a),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: SizedBox(
+                                    width: 96,
+                                    height: 72,
+                                    child: a.isPhoto && url != null
+                                        ? Image.network(
+                                            url,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                ColoredBox(
+                                              color: const Color(0xFFE8EEF5),
+                                              child: Icon(
+                                                Icons.broken_image_outlined,
+                                                color: Colors.grey[500],
+                                              ),
+                                            ),
+                                          )
+                                        : ColoredBox(
                                             color: const Color(0xFFE8EEF5),
                                             child: Icon(
-                                                Icons.broken_image_outlined,
-                                                color: Colors.grey[500]),
+                                              a.isPhoto
+                                                  ? Icons.photo_outlined
+                                                  : Icons.attach_file,
+                                              color: Colors.grey[500],
+                                            ),
                                           ),
-                                        ),
+                                  ),
                                 ),
                               );
                             },
@@ -384,20 +452,59 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                           ),
                         )
                       else ...[
-                        Row(
-                          children: [
-                            TextButton.icon(
-                              onPressed: () => _addFile(photo: true),
-                              icon: const Icon(Icons.photo_camera_outlined),
-                              label: const Text('Add photo'),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => _addFile(photo: false),
-                              icon: const Icon(Icons.attach_file),
-                              label: const Text('Attach a file'),
-                            ),
-                          ],
-                        ),
+                        if (claim.attachments.isNotEmpty)
+                          ...claim.attachments.map((a) => Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: a.isPhoto && a.hasFreshUrl
+                                    ? ClipRRect(
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: Image.network(
+                                          a.url!,
+                                          width: 40,
+                                          height: 40,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(
+                                            Icons.image_outlined,
+                                            color: ClaimsTheme.navy,
+                                          ),
+                                        ),
+                                      )
+                                    : Icon(
+                                        a.isPhoto
+                                            ? Icons.image_outlined
+                                            : Icons.picture_as_pdf_outlined,
+                                        color: ClaimsTheme.navy,
+                                      ),
+                                title: Text(a.name,
+                                    style: const TextStyle(
+                                        fontFamily: 'Inter', fontSize: 13)),
+                                onTap: () => _openAttachment(a),
+                                trailing: _canDelete
+                                    ? IconButton(
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () => _deleteAttachment(a),
+                                      )
+                                    : null,
+                              ),
+                              )),
+                        if (_canUpload)
+                          Row(
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => _addFile(photo: true),
+                                icon: const Icon(Icons.photo_camera_outlined),
+                                label: const Text('Add photo'),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => _addFile(photo: false),
+                                icon: const Icon(Icons.attach_file),
+                                label: const Text('Attach a file'),
+                              ),
+                            ],
+                          ),
                         if (_isAdmin &&
                             _nextStatuses(claim.status).isNotEmpty)
                           Wrap(

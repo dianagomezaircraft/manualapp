@@ -87,7 +87,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 22, 16, 24),
                     children: [
                       _hubCard(
-                        title: 'PROCEDURES',
+                        title: 'CLAIMS MANUAL',
                         subtitle: 'Loss prevention manual, key steps and contacts',
                         icon: Icons.menu_book_outlined,
                         onTap: () {

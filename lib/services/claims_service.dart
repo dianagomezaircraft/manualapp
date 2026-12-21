@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:intl/intl.dart';
 
 import '../config/api_config.dart';
@@ -353,7 +354,25 @@ class ClaimsService {
       return const ClaimsResult(success: false, error: 'Invalid claim response');
     }
     _cache.insert(0, claim);
-    return ClaimsResult(success: true, data: claim);
+
+    final pending = [...draft.photos, ...draft.files]
+        .where((file) => file.bytes != null && file.bytes!.isNotEmpty)
+        .toList();
+    if (pending.isEmpty) {
+      return ClaimsResult(success: true, data: claim);
+    }
+    final uploaded = await uploadFiles(claimId: claim.id, files: pending);
+    if (!uploaded.success) {
+      return ClaimsResult(
+        success: false,
+        data: claim,
+        error:
+            'Claim ${claim.number} was created, but the files could not be uploaded. ${uploaded.error ?? ''}'
+                .trim(),
+        needsLogin: uploaded.needsLogin,
+      );
+    }
+    return uploaded;
   }
 
   Future<ClaimsResult<Claim>> updateStatus({
@@ -391,25 +410,61 @@ class ClaimsService {
     return ClaimsResult(success: true, data: claim);
   }
 
-  Future<ClaimsResult<Claim>> addAttachments({
-    required String id,
-    required List<ClaimAttachment> attachments,
-  }) async {
-    if (attachments.isEmpty) {
-      return const ClaimsResult(success: false, error: 'Add at least one file.');
+  static const int maxFiles = 10;
+  static const int maxFileBytes = 10 * 1024 * 1024;
+  static const Set<String> allowedExtensions = {
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'heic',
+    'gif',
+    'pdf',
+  };
+
+  String? validateFiles(List<ClaimAttachment> files, {int alreadyAttached = 0}) {
+    if (files.isEmpty) return 'Add at least one file.';
+    if (alreadyAttached + files.length > maxFiles) {
+      return 'You can attach up to $maxFiles files.';
     }
-    final payload = jsonEncode({
-      'attachments': attachments.map((a) => a.toJson()).toList(),
-    });
+    for (final file in files) {
+      final ext = _extension(file.name);
+      if (!allowedExtensions.contains(ext)) {
+        return '${file.name}: use JPEG, PNG, WEBP, HEIC, GIF or PDF.';
+      }
+      final size = file.bytes?.length ?? 0;
+      if (size <= 0) return '${file.name}: the file is empty.';
+      if (size > maxFileBytes) return '${file.name}: each file must be 10 MB or less.';
+    }
+    return null;
+  }
+
+  Future<ClaimsResult<Claim>> uploadFiles({
+    required String claimId,
+    required List<ClaimAttachment> files,
+    int alreadyAttached = 0,
+  }) async {
+    final invalid = validateFiles(files, alreadyAttached: alreadyAttached);
+    if (invalid != null) {
+      return ClaimsResult(success: false, error: invalid);
+    }
+
     final result = await _request(
       () async {
         final token = await _requireToken();
-        return http.post(
+        final request = http.MultipartRequest(
+          'POST',
           Uri.parse(
-              '${ApiConfig.baseUrl}/claims/${Uri.encodeComponent(id)}/attachments'),
-          headers: _headers(token),
-          body: payload,
+            '${ApiConfig.baseUrl}/claims/${Uri.encodeComponent(claimId)}/attachments',
+          ),
         );
+        request.headers['Authorization'] = 'Bearer $token';
+        request.headers['Accept'] = 'application/json';
+        for (final file in files) {
+          request.files.add(await _multipartFile(file));
+        }
+        final streamed = await request.send();
+        return http.Response.fromStream(streamed);
       },
       ok: {200, 201},
     );
@@ -421,11 +476,87 @@ class ClaimsService {
       );
     }
     final claim = _parseClaim(result.data);
-    if (claim == null) {
-      return getClaim(id);
-    }
+    if (claim == null) return getClaim(claimId);
     _upsert(claim);
     return ClaimsResult(success: true, data: claim);
+  }
+
+  Future<ClaimsResult<Claim>> deleteAttachment({
+    required String claimId,
+    required String attachmentId,
+  }) async {
+    final result = await _request(
+      () async {
+        final token = await _requireToken();
+        return http.delete(
+          Uri.parse(
+            '${ApiConfig.baseUrl}/claims/${Uri.encodeComponent(claimId)}/attachments/${Uri.encodeComponent(attachmentId)}',
+          ),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
+        );
+      },
+      ok: {200, 204},
+    );
+    if (!result.success) {
+      return ClaimsResult(
+        success: false,
+        error: result.error,
+        needsLogin: result.needsLogin,
+      );
+    }
+    return getClaim(claimId);
+  }
+
+  Future<http.MultipartFile> _multipartFile(ClaimAttachment file) async {
+    final mime = file.mimeType ?? _mimeFor(file.name);
+    final type = MediaType.parse(mime);
+    if (file.bytes != null && file.bytes!.isNotEmpty) {
+      return http.MultipartFile.fromBytes(
+        'files',
+        file.bytes!,
+        filename: file.name,
+        contentType: type,
+      );
+    }
+    final path = file.path;
+    if (path != null && path.isNotEmpty) {
+      return http.MultipartFile.fromPath(
+        'files',
+        path,
+        filename: file.name,
+        contentType: type,
+      );
+    }
+    throw StateError('Missing file data for ${file.name}');
+  }
+
+  String _extension(String name) {
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) return '';
+    return name.substring(dot + 1).toLowerCase();
+  }
+
+  String _mimeFor(String name) {
+    switch (_extension(name)) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'heic':
+        return 'image/heic';
+      case 'gif':
+        return 'image/gif';
+      case 'pdf':
+        return 'application/pdf';
+      default:
+        return 'application/octet-stream';
+    }
   }
 
   Future<ClaimsResult<String>> attachmentUrl({
@@ -523,10 +654,6 @@ class ClaimsService {
       return t.isEmpty ? null : t;
     }
 
-    final attachments = [...draft.photos, ...draft.files]
-        .map((a) => a.toJson())
-        .toList();
-
     final map = <String, dynamic>{
       'type': (draft.type ?? ClaimType.incident).name,
       'fullName': draft.fullName.trim(),
@@ -570,7 +697,6 @@ class ClaimsService {
       'writtenClaim': draft.writtenClaim,
       'legalAction': draft.legalAction,
       'lawyer': n(draft.lawyer),
-      if (attachments.isNotEmpty) 'attachments': attachments,
       if (airlineId != null && airlineId.isNotEmpty) 'airlineId': airlineId,
     };
 
@@ -609,7 +735,7 @@ class ClaimsService {
 
       if (ok.contains(response.statusCode)) {
         if (decoded == null) {
-          return const ClaimsResult(success: false, error: 'Invalid response');
+          return const ClaimsResult(success: true, data: {});
         }
         if (decoded['success'] == false) {
           return ClaimsResult(
