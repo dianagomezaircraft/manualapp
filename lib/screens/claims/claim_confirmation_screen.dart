@@ -89,7 +89,7 @@ class ClaimConfirmationScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Claim number',
+                              'Claim reference',
                               style: TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 12,

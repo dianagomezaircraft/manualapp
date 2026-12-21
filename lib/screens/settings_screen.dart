@@ -41,29 +41,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
       throw Exception('User not authenticated');
     }
 
-    final airlineId = userData['airlineId'];
-    if (airlineId == null) {
-      throw Exception('User has no airline assigned');
-    }
+    final rawAirlineId = userData['airlineId'];
+    final airlineId = rawAirlineId is String && rawAirlineId.trim().isNotEmpty
+        ? rawAirlineId.trim()
+        : null;
 
-    final airline = await _airlineService.getAirlineById(
-      airlineId: airlineId,
-      token: token,
-    );
-
-    // Fetch chapters to get the latest updatedAt
+    Airline? airline;
     DateTime? lastChapterUpdate;
-    final chaptersResult =
-        await _chaptersService.getChapters(airlineId: airlineId);
-    if (chaptersResult['success'] == true && chaptersResult['data'] != null) {
-      final chapters = (chaptersResult['data'] as List)
-          .map((json) => Chapter.fromJson(json as Map<String, dynamic>))
-          .toList();
+    if (airlineId != null) {
+      try {
+        airline = await _airlineService.getAirlineById(
+          airlineId: airlineId,
+          token: token,
+        );
+      } catch (_) {}
 
-      if (chapters.isNotEmpty) {
-        lastChapterUpdate = chapters
-            .map((c) => c.updatedAt)
-            .reduce((a, b) => a.isAfter(b) ? a : b);
+      final chaptersResult =
+          await _chaptersService.getChapters(airlineId: airlineId);
+      if (chaptersResult['success'] == true && chaptersResult['data'] != null) {
+        final chapters = (chaptersResult['data'] as List)
+            .map((json) => Chapter.fromJson(json as Map<String, dynamic>))
+            .toList();
+
+        if (chapters.isNotEmpty) {
+          lastChapterUpdate = chapters
+              .map((c) => c.updatedAt)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
+        }
       }
     }
 
@@ -119,12 +123,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _infoTile('Email', data.email),
                 const SizedBox(height: 24),
                 _sectionTitle('Airline'),
-                _infoTile('Name', airline.name),
-                _infoTile('Code', airline.code),
-                _infoTile(
-                  'Status',
-                  airline.active ? 'Active' : 'Inactive',
-                ),
+                if (airline == null)
+                  _infoTile('Name', 'Not assigned')
+                else ...[
+                  _infoTile('Name', airline.name),
+                  _infoTile('Code', airline.code),
+                  _infoTile(
+                    'Status',
+                    airline.active ? 'Active' : 'Inactive',
+                  ),
+                ],
                 const SizedBox(height: 24),
                 _sectionTitle('Manual'),
                 _infoTile(
@@ -223,13 +231,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class _SettingsData {
   final String email;
-  final Airline airline;
+  final Airline? airline;
   final DateTime? lastChapterUpdate;
   final bool biometricEnabled;
 
   _SettingsData({
     required this.email,
-    required this.airline,
+    this.airline,
     this.lastChapterUpdate,
     required this.biometricEnabled,
   });

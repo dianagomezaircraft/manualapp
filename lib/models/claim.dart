@@ -137,7 +137,10 @@ class ClaimAttachment {
   final String sizeLabel;
   final bool isPhoto;
   final String? url;
+  final DateTime? urlExpiresAt;
   final String? mimeType;
+  final List<int>? bytes;
+  final String? path;
 
   const ClaimAttachment({
     this.id,
@@ -145,16 +148,25 @@ class ClaimAttachment {
     required this.sizeLabel,
     this.isPhoto = false,
     this.url,
+    this.urlExpiresAt,
     this.mimeType,
+    this.bytes,
+    this.path,
   });
+
+  bool get hasFreshUrl {
+    final value = url?.trim() ?? '';
+    if (value.isEmpty) return false;
+    final expires = urlExpiresAt;
+    if (expires == null) return true;
+    return expires.isAfter(DateTime.now().add(const Duration(seconds: 5)));
+  }
 
   factory ClaimAttachment.fromJson(Map<String, dynamic> json) {
     final mime = json['mimeType'] as String?;
     final isPhoto = json['isPhoto'] == true ||
         (mime != null && mime.startsWith('image/')) ||
-        (json['name'] as String? ?? '').toLowerCase().endsWith('.jpg') ||
-        (json['name'] as String? ?? '').toLowerCase().endsWith('.jpeg') ||
-        (json['name'] as String? ?? '').toLowerCase().endsWith('.png');
+        _imageName(json['name'] as String? ?? '');
     return ClaimAttachment(
       id: json['id'] as String?,
       name: json['name'] as String? ?? 'file',
@@ -163,8 +175,19 @@ class ClaimAttachment {
           '',
       isPhoto: isPhoto,
       url: json['url'] as String?,
+      urlExpiresAt: DateTime.tryParse(json['urlExpiresAt']?.toString() ?? ''),
       mimeType: mime,
     );
+  }
+
+  static bool _imageName(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif') ||
+        lower.endsWith('.heic');
   }
 
   Map<String, dynamic> toJson() => {
@@ -343,9 +366,9 @@ class Claim {
       id: json['id'] as String? ?? '',
       number: pick('number') ?? '',
       type: claimTypeFromApi(pick('type')) ?? ClaimType.incident,
-      status: claimStatusFromApi(
-            pick('status') ?? pick('visibleStatus') ?? pick('estado'),
-          ) ??
+      status: claimStatusFromApi(_statusCode(json['status'])) ??
+          claimStatusFromApi(_statusCode(json['visibleStatus'])) ??
+          claimStatusFromApi(pick('estado')) ??
           ClaimStatus.open,
       reportedAt: _parseDate(json['reportedAt'] ?? json['createdAt']) ??
           DateTime.now(),
@@ -366,6 +389,15 @@ class Claim {
       events: events,
     );
   }
+}
+
+String? _statusCode(dynamic raw) {
+  if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+  if (raw is Map) {
+    final code = raw['code'] ?? raw['status'];
+    if (code is String && code.trim().isNotEmpty) return code.trim();
+  }
+  return null;
 }
 
 class ClaimDraft {

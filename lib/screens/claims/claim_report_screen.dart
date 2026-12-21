@@ -1,3 +1,5 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -233,7 +235,11 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       final result = await ClaimsService.instance.submit(_draft);
       if (!mounted) return;
       setState(() => _submitting = false);
-      if (!result.success || result.data == null) {
+      if (result.data != null && !result.success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.error ?? 'The claim was created, but the files were not uploaded.')),
+        );
+      } else if (!result.success || result.data == null) {
         final fields = result.fieldErrors.values.where((e) => e.isNotEmpty);
         setState(() {
           _bannerError = [
@@ -455,9 +461,6 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         const FieldLabel('Location', required: true),
         _text((v) => _draft.location = v, _draft.location,
             'Miami International Airport (MIA)'),
-        const FieldLabel('Policy number(optional)'),
-        _text((v) => _draft.policyNumber = v, _draft.policyNumber,
-            'e.g. AV-2026-001234'),
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
@@ -913,7 +916,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ],
         ),
         Text(
-          '${_draft.photos.length} of 10 photos · JPG or PNG, max 10 MB each',
+          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each',
           style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: Colors.grey[500]),
         ),
         const FieldLabel('Other files(optional)'),
@@ -928,14 +931,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               ),
             )),
         OutlinedButton.icon(
-          onPressed: () {
-            setState(() {
-              _draft.files.add(const ClaimAttachment(
-                name: 'attachment.pdf',
-                sizeLabel: '120 KB',
-              ));
-            });
-          },
+          onPressed: () => _pickFiles(photosOnly: false),
           icon: const Icon(Icons.attach_file),
           label: const Text('Attach a file'),
           style: OutlinedButton.styleFrom(
@@ -959,16 +955,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: InkWell(
-        onTap: () {
-          if (_draft.photos.length >= 10) return;
-          setState(() {
-            _draft.photos.add(ClaimAttachment(
-              name: 'photo_${_draft.photos.length + 1}.jpg',
-              sizeLabel: '',
-              isPhoto: true,
-            ));
-          });
-        },
+        onTap: () => _pickFiles(photosOnly: true),
         child: Container(
           width: 88,
           height: 88,
@@ -1000,11 +987,17 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           Container(
             width: 88,
             height: 88,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: Colors.grey[300],
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.image, color: Colors.white),
+            child: a.bytes == null
+                ? const Icon(Icons.image, color: Colors.white)
+                : Image.memory(
+                    Uint8List.fromList(a.bytes!),
+                    fit: BoxFit.cover,
+                  ),
           ),
           Positioned(
             top: 4,
@@ -1021,6 +1014,59 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickFiles({required bool photosOnly}) async {
+    final remaining = ClaimsService.maxFiles - _draft.photos.length - _draft.files.length;
+    if (remaining <= 0) {
+      setState(() => _bannerError = 'You can attach up to 10 files.');
+      return;
+    }
+    final picked = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      withData: true,
+      type: FileType.custom,
+      allowedExtensions: photosOnly
+          ? const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif']
+          : const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'pdf'],
+    );
+    if (picked == null || !mounted) return;
+
+    final added = <ClaimAttachment>[];
+    for (final file in picked.files) {
+      if (added.length >= remaining) break;
+      final bytes = file.bytes;
+      if (bytes == null) continue;
+      added.add(ClaimAttachment(
+        name: file.name,
+        sizeLabel: _sizeLabel(bytes.length),
+        isPhoto: photosOnly || !file.name.toLowerCase().endsWith('.pdf'),
+        bytes: bytes,
+        path: kIsWeb ? null : file.path,
+      ));
+    }
+    final error = ClaimsService.instance.validateFiles(
+      added,
+      alreadyAttached: _draft.photos.length + _draft.files.length,
+    );
+    if (error != null) {
+      setState(() => _bannerError = error);
+      return;
+    }
+    setState(() {
+      _bannerError = null;
+      if (photosOnly) {
+        _draft.photos.addAll(added);
+      } else {
+        _draft.files.addAll(added);
+      }
+    });
+  }
+
+  String _sizeLabel(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Widget _text(
