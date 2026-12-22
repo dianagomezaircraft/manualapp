@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -1009,25 +1008,22 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               : 'Everything here is optional.',
           style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: Colors.grey[600]),
         ),
-        const FieldLabel('Photos(optional)'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _addPhoto(),
-            ..._draft.photos.map(_photoChip),
-          ],
-        ),
+        const FieldLabel('Attachments(optional)'),
+        if (_draft.photos.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _draft.photos.map(_photoChip).toList(),
+          ),
         const SizedBox(height: 8),
         Text(
-          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each',
+          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF, max 10 MB each',
           style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
         ),
-        const FieldLabel('Other files(optional)'),
         ..._draft.files.map(_fileRow),
         InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => _pickFiles(photosOnly: false),
+          onTap: _pickFiles,
           child: const DashedBox(
             child: SizedBox(
               height: 52,
@@ -1037,7 +1033,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                   Icon(Icons.attach_file, color: ClaimsTheme.ink, size: 22),
                   SizedBox(width: 6),
                   Text(
-                    'Attach a file',
+                    'Add attachment',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontWeight: FontWeight.w700,
@@ -1100,34 +1096,6 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
-  Widget _addPhoto() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => _pickFiles(photosOnly: true),
-      child: const DashedBox(
-        color: ClaimsTheme.gold,
-        fill: Color(0xFFFBF5EC),
-        child: SizedBox(
-          width: 92,
-          height: 92,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.photo_camera_outlined, color: ClaimsTheme.gold),
-              SizedBox(height: 6),
-              Text('Add photo',
-                  style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: ClaimsTheme.ink)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _photoChip(ClaimAttachment a) {
     return Stack(
       children: [
@@ -1162,21 +1130,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
-  Future<void> _pickFiles({required bool photosOnly}) async {
+  Future<void> _pickFiles() async {
     final remaining = ClaimsService.maxFiles - _draft.photos.length - _draft.files.length;
     if (remaining <= 0) {
       setState(() => _bannerError = 'You can attach up to 10 files.');
       return;
     }
-    final picked = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      withData: true,
-      type: FileType.custom,
-      allowedExtensions: photosOnly
-          ? const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif']
-          : const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'pdf'],
-    );
-    if (picked == null || !mounted) return;
+    final choice = await pickClaimAttachments(context);
+    if (choice == null || !mounted) return;
+    final (photosOnly, picked) = choice;
 
     final added = <ClaimAttachment>[];
     for (final file in picked.files) {
@@ -1186,7 +1148,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       added.add(ClaimAttachment(
         name: file.name,
         sizeLabel: _sizeLabel(bytes.length),
-        isPhoto: photosOnly || !file.name.toLowerCase().endsWith('.pdf'),
+        isPhoto: photosOnly,
         bytes: bytes,
         path: kIsWeb ? null : file.path,
       ));

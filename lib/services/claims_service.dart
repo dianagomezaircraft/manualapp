@@ -420,6 +420,8 @@ class ClaimsService {
     'heic',
     'gif',
     'pdf',
+    'mp4',
+    'mov',
   };
 
   String? validateFiles(List<ClaimAttachment> files, {int alreadyAttached = 0}) {
@@ -430,7 +432,7 @@ class ClaimsService {
     for (final file in files) {
       final ext = _extension(file.name);
       if (!allowedExtensions.contains(ext)) {
-        return '${file.name}: use JPEG, PNG, WEBP, HEIC, GIF or PDF.';
+        return '${file.name}: use JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF.';
       }
       final size = file.bytes?.length ?? 0;
       if (size <= 0) return '${file.name}: the file is empty.';
@@ -552,6 +554,10 @@ class ClaimsService {
         return 'image/heic';
       case 'gif':
         return 'image/gif';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
       case 'pdf':
         return 'application/pdf';
       default:
