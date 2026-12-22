@@ -165,7 +165,8 @@ class ClaimAttachment {
   factory ClaimAttachment.fromJson(Map<String, dynamic> json) {
     final mime = json['mimeType'] as String?;
     final isPhoto = json['isPhoto'] == true ||
-        (mime != null && mime.startsWith('image/')) ||
+        (mime != null &&
+            (mime.startsWith('image/') || mime.startsWith('video/'))) ||
         _imageName(json['name'] as String? ?? '');
     return ClaimAttachment(
       id: json['id'] as String?,
@@ -187,7 +188,9 @@ class ClaimAttachment {
         lower.endsWith('.png') ||
         lower.endsWith('.webp') ||
         lower.endsWith('.gif') ||
-        lower.endsWith('.heic');
+        lower.endsWith('.heic') ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov');
   }
 
   Map<String, dynamic> toJson() => {
