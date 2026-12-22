@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -11,8 +10,10 @@ import '../../widgets/claims/claims_widgets.dart';
 import 'claim_confirmation_screen.dart';
 
 class ClaimReportScreen extends StatefulWidget {
-  const ClaimReportScreen({super.key, required this.type});
+  const ClaimReportScreen({super.key, required this.type, this.initialStep = 1});
   final ClaimType type;
+  @visibleForTesting
+  final int initialStep;
 
   @override
   State<ClaimReportScreen> createState() => _ClaimReportScreenState();
@@ -47,13 +48,13 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     'Unknown',
   ];
   static const _roles = ['Passenger', 'Crew', 'Ground staff', 'Third party'];
-  static const _severities = ['Minor', 'Serious', 'Fatal'];
   static const _tpTypes = ['Company', 'Individual', 'Airport', 'Other'];
 
   @override
   void initState() {
     super.initState();
     _draft.type = widget.type;
+    _step = widget.initialStep;
     _prefill();
   }
 
@@ -179,12 +180,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         }
         return true;
       case ClaimType.injuries:
-        if (_step == 3 &&
-            (_draft.injuredRole.isEmpty ||
-                _draft.numberInjured.isEmpty ||
-                _draft.severity.isEmpty)) {
-          _bannerError = 'Complete the injured person fields.';
-          return false;
+        if (_step == 3) {
+          if (_draft.affected.isEmpty) {
+            _bannerError = 'Enter how many people were injured or fatal.';
+            return false;
+          }
+          if (!_draft.affected.every((a) => a.isComplete)) {
+            _bannerError = 'Complete the fields of every affected person.';
+            return false;
+          }
         }
         if (_step == 4 &&
             (_draft.description.trim().isEmpty ||
@@ -806,54 +810,77 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   }
 
   Widget _injuredPerson() {
+    const titleStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontWeight: FontWeight.w700,
+      fontSize: 18,
+      color: ClaimsTheme.ink,
+    );
+    Widget count(String role, Map<String, int> counts) => _text(
+          (v) => setState(() {
+            final n = (int.tryParse(v) ?? 0).clamp(0, 99);
+            n == 0 ? counts.remove(role) : counts[role] = n;
+            _draft.syncAffected(_roles);
+          }),
+          (counts[role] ?? 0) == 0 ? '' : '${counts[role]}',
+          '0',
+          type: TextInputType.number,
+        );
+    var i = 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Injured person',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-            color: ClaimsTheme.ink,
+        const Text('How many people were affected?', style: titleStyle),
+        for (final role in _roles) ...[
+          FieldLabel(role),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const FieldLabel('Injured'),
+                    count(role, _draft.injuredCounts),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const FieldLabel('Fatal'),
+                    count(role, _draft.fatalCounts),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
-        const FieldLabel("Injured person's name(optional)"),
-        _text((v) => _draft.injuredName = v, _draft.injuredName, 'Full name'),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Role', required: true),
-                  _dropdown(
-                    _draft.injuredRole.isEmpty ? null : _draft.injuredRole,
-                    _roles,
-                    (v) => setState(() => _draft.injuredRole = v ?? ''),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Number injured', required: true),
-                  _text((v) => _draft.numberInjured = v, _draft.numberInjured, '1',
-                      type: TextInputType.number),
-                ],
-              ),
-            ),
+        ],
+        for (final a in _draft.affected) ...[
+          const SizedBox(height: 20),
+          Text(
+            'Person ${++i} · ${a.role} · ${a.fatal ? 'Fatal' : 'Injured'}',
+            style: titleStyle,
+          ),
+          if (kNumberInjuredPerAffected) ...[
+            const FieldLabel('Number injured', required: true),
+            _text((v) => a.numberInjured = v, a.numberInjured, '1',
+                type: TextInputType.number, fieldKey: ObjectKey(('n', a))),
           ],
-        ),
-        const FieldLabel('Severity', required: true),
-        _dropdown(
-          _draft.severity.isEmpty ? null : _draft.severity,
-          _severities,
-          (v) => setState(() => _draft.severity = v ?? ''),
-        ),
+          const FieldLabel('Nationality', required: true),
+          _text((v) => a.nationality = v, a.nationality, 'Nationality',
+              fieldKey: ObjectKey(('nat', a))),
+          const FieldLabel('Severity', required: true),
+          KeyedSubtree(
+            key: ObjectKey(('sev', a)),
+            child: _dropdown(
+              a.severity.isEmpty ? null : a.severity,
+              a.fatal ? const ['Fatal'] : const ['Minor', 'Serious'],
+              (v) => setState(() => a.severity = v ?? ''),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -981,25 +1008,22 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               : 'Everything here is optional.',
           style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: Colors.grey[600]),
         ),
-        const FieldLabel('Photos(optional)'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _addPhoto(),
-            ..._draft.photos.map(_photoChip),
-          ],
-        ),
+        const FieldLabel('Attachments(optional)'),
+        if (_draft.photos.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _draft.photos.map(_photoChip).toList(),
+          ),
         const SizedBox(height: 8),
         Text(
-          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each',
+          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF, max 10 MB each',
           style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
         ),
-        const FieldLabel('Other files(optional)'),
         ..._draft.files.map(_fileRow),
         InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => _pickFiles(photosOnly: false),
+          onTap: _pickFiles,
           child: const DashedBox(
             child: SizedBox(
               height: 52,
@@ -1009,7 +1033,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                   Icon(Icons.attach_file, color: ClaimsTheme.ink, size: 22),
                   SizedBox(width: 6),
                   Text(
-                    'Attach a file',
+                    'Add attachment',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontWeight: FontWeight.w700,
@@ -1072,34 +1096,6 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
-  Widget _addPhoto() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => _pickFiles(photosOnly: true),
-      child: const DashedBox(
-        color: ClaimsTheme.gold,
-        fill: Color(0xFFFBF5EC),
-        child: SizedBox(
-          width: 92,
-          height: 92,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.photo_camera_outlined, color: ClaimsTheme.gold),
-              SizedBox(height: 6),
-              Text('Add photo',
-                  style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: ClaimsTheme.ink)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _photoChip(ClaimAttachment a) {
     return Stack(
       children: [
@@ -1134,21 +1130,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
-  Future<void> _pickFiles({required bool photosOnly}) async {
+  Future<void> _pickFiles() async {
     final remaining = ClaimsService.maxFiles - _draft.photos.length - _draft.files.length;
     if (remaining <= 0) {
       setState(() => _bannerError = 'You can attach up to 10 files.');
       return;
     }
-    final picked = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      withData: true,
-      type: FileType.custom,
-      allowedExtensions: photosOnly
-          ? const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif']
-          : const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'pdf'],
-    );
-    if (picked == null || !mounted) return;
+    final choice = await pickClaimAttachments(context);
+    if (choice == null || !mounted) return;
+    final (photosOnly, picked) = choice;
 
     final added = <ClaimAttachment>[];
     for (final file in picked.files) {
@@ -1158,7 +1148,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       added.add(ClaimAttachment(
         name: file.name,
         sizeLabel: _sizeLabel(bytes.length),
-        isPhoto: photosOnly || !file.name.toLowerCase().endsWith('.pdf'),
+        isPhoto: photosOnly,
         bytes: bytes,
         path: kIsWeb ? null : file.path,
       ));

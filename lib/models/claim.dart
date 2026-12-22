@@ -165,7 +165,8 @@ class ClaimAttachment {
   factory ClaimAttachment.fromJson(Map<String, dynamic> json) {
     final mime = json['mimeType'] as String?;
     final isPhoto = json['isPhoto'] == true ||
-        (mime != null && mime.startsWith('image/')) ||
+        (mime != null &&
+            (mime.startsWith('image/') || mime.startsWith('video/'))) ||
         _imageName(json['name'] as String? ?? '');
     return ClaimAttachment(
       id: json['id'] as String?,
@@ -187,7 +188,9 @@ class ClaimAttachment {
         lower.endsWith('.png') ||
         lower.endsWith('.webp') ||
         lower.endsWith('.gif') ||
-        lower.endsWith('.heic');
+        lower.endsWith('.heic') ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov');
   }
 
   Map<String, dynamic> toJson() => {
@@ -400,6 +403,26 @@ String? _statusCode(dynamic raw) {
   return null;
 }
 
+/// KAN-22: show "number injured" in each affected person's form.
+/// false = it only lives in the initial per-role count (pending confirmation).
+const kNumberInjuredPerAffected = false;
+
+/// One injured / fatal person of an Injuries claim (one form each).
+class AffectedPerson {
+  AffectedPerson({required this.role, required this.fatal})
+      : severity = fatal ? 'Fatal' : '';
+  final String role;
+  final bool fatal;
+  String nationality = '';
+  String severity;
+  String numberInjured = '1';
+
+  bool get isComplete =>
+      nationality.trim().isNotEmpty &&
+      severity.isNotEmpty &&
+      (!kNumberInjuredPerAffected || numberInjured.trim().isNotEmpty);
+}
+
 class ClaimDraft {
   ClaimType? type;
   String fullName = '';
@@ -427,6 +450,10 @@ class ClaimDraft {
   bool? injuriesOccurred;
   String injuriesText = '';
   String injuredName = '';
+  // Injuries claim: counts per role, then one AffectedPerson per count.
+  final Map<String, int> injuredCounts = {};
+  final Map<String, int> fatalCounts = {};
+  List<AffectedPerson> affected = [];
   String injuredRole = '';
   String numberInjured = '';
   String severity = '';
@@ -438,6 +465,24 @@ class ClaimDraft {
   String theirInsurer = '';
   String claimDamage = '';
   String amountClaimed = '';
+
+  /// Rebuilds [affected] from the counts, keeping data already typed and
+  /// dropping surplus forms (last ones of each role/kind first).
+  void syncAffected(List<String> roles) {
+    final old = affected;
+    affected = [];
+    for (final role in roles) {
+      for (final fatal in [false, true]) {
+        final n = (fatal ? fatalCounts : injuredCounts)[role] ?? 0;
+        final prev =
+            old.where((a) => a.role == role && a.fatal == fatal).toList();
+        for (var i = 0; i < n; i++) {
+          affected.add(
+              i < prev.length ? prev[i] : AffectedPerson(role: role, fatal: fatal));
+        }
+      }
+    }
+  }
   bool? writtenClaim;
   bool? legalAction;
   String lawyer = '';
