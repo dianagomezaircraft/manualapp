@@ -686,9 +686,30 @@ class ClaimsService {
       'authoritiesNotified': draft.authoritiesNotified,
       'authorityRef': n(draft.authorityRef),
       'injuredName': n(draft.injuredName),
-      'injuredRole': n(draft.injuredRole),
-      'numberInjured': n(draft.numberInjured),
-      'severity': n(draft.severity),
+      // Legacy single-person fields, summarised from the affected list.
+      'injuredRole': n(draft.affected.isEmpty
+          ? draft.injuredRole
+          : draft.affected.first.role),
+      'numberInjured': n(draft.affected.isEmpty
+          ? draft.numberInjured
+          : '${draft.affected.length}'),
+      'severity': n(draft.affected.isEmpty
+          ? draft.severity
+          : draft.affected.any((a) => a.fatal)
+              ? 'Fatal'
+              : draft.affected.any((a) => a.severity == 'Serious')
+                  ? 'Serious'
+                  : 'Minor'),
+      if (draft.affected.isNotEmpty)
+        'affectedPeople': [
+          for (final a in draft.affected)
+            {
+              'role': a.role,
+              'severity': a.severity,
+              'nationality': a.nationality.trim(),
+              if (kNumberInjuredPerAffected) 'numberInjured': a.numberInjured,
+            }
+        ],
       'medicalAttention': draft.medicalAttention,
       'hospital': n(draft.hospital),
       'witnesses': n(draft.witnesses),

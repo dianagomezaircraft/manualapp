@@ -11,8 +11,10 @@ import '../../widgets/claims/claims_widgets.dart';
 import 'claim_confirmation_screen.dart';
 
 class ClaimReportScreen extends StatefulWidget {
-  const ClaimReportScreen({super.key, required this.type});
+  const ClaimReportScreen({super.key, required this.type, this.initialStep = 1});
   final ClaimType type;
+  @visibleForTesting
+  final int initialStep;
 
   @override
   State<ClaimReportScreen> createState() => _ClaimReportScreenState();
@@ -47,13 +49,13 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     'Unknown',
   ];
   static const _roles = ['Passenger', 'Crew', 'Ground staff', 'Third party'];
-  static const _severities = ['Minor', 'Serious', 'Fatal'];
   static const _tpTypes = ['Company', 'Individual', 'Airport', 'Other'];
 
   @override
   void initState() {
     super.initState();
     _draft.type = widget.type;
+    _step = widget.initialStep;
     _prefill();
   }
 
@@ -179,12 +181,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         }
         return true;
       case ClaimType.injuries:
-        if (_step == 3 &&
-            (_draft.injuredRole.isEmpty ||
-                _draft.numberInjured.isEmpty ||
-                _draft.severity.isEmpty)) {
-          _bannerError = 'Complete the injured person fields.';
-          return false;
+        if (_step == 3) {
+          if (_draft.affected.isEmpty) {
+            _bannerError = 'Enter how many people were injured or fatal.';
+            return false;
+          }
+          if (!_draft.affected.every((a) => a.isComplete)) {
+            _bannerError = 'Complete the fields of every affected person.';
+            return false;
+          }
         }
         if (_step == 4 &&
             (_draft.description.trim().isEmpty ||
@@ -806,54 +811,77 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   }
 
   Widget _injuredPerson() {
+    const titleStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontWeight: FontWeight.w700,
+      fontSize: 18,
+      color: ClaimsTheme.ink,
+    );
+    Widget count(String role, Map<String, int> counts) => _text(
+          (v) => setState(() {
+            final n = (int.tryParse(v) ?? 0).clamp(0, 99);
+            n == 0 ? counts.remove(role) : counts[role] = n;
+            _draft.syncAffected(_roles);
+          }),
+          (counts[role] ?? 0) == 0 ? '' : '${counts[role]}',
+          '0',
+          type: TextInputType.number,
+        );
+    var i = 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Injured person',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-            color: ClaimsTheme.ink,
+        const Text('How many people were affected?', style: titleStyle),
+        for (final role in _roles) ...[
+          FieldLabel(role),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const FieldLabel('Injured'),
+                    count(role, _draft.injuredCounts),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const FieldLabel('Fatal'),
+                    count(role, _draft.fatalCounts),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
-        const FieldLabel("Injured person's name(optional)"),
-        _text((v) => _draft.injuredName = v, _draft.injuredName, 'Full name'),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Role', required: true),
-                  _dropdown(
-                    _draft.injuredRole.isEmpty ? null : _draft.injuredRole,
-                    _roles,
-                    (v) => setState(() => _draft.injuredRole = v ?? ''),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Number injured', required: true),
-                  _text((v) => _draft.numberInjured = v, _draft.numberInjured, '1',
-                      type: TextInputType.number),
-                ],
-              ),
-            ),
+        ],
+        for (final a in _draft.affected) ...[
+          const SizedBox(height: 20),
+          Text(
+            'Person ${++i} · ${a.role} · ${a.fatal ? 'Fatal' : 'Injured'}',
+            style: titleStyle,
+          ),
+          if (kNumberInjuredPerAffected) ...[
+            const FieldLabel('Number injured', required: true),
+            _text((v) => a.numberInjured = v, a.numberInjured, '1',
+                type: TextInputType.number, fieldKey: ObjectKey(('n', a))),
           ],
-        ),
-        const FieldLabel('Severity', required: true),
-        _dropdown(
-          _draft.severity.isEmpty ? null : _draft.severity,
-          _severities,
-          (v) => setState(() => _draft.severity = v ?? ''),
-        ),
+          const FieldLabel('Nationality', required: true),
+          _text((v) => a.nationality = v, a.nationality, 'Nationality',
+              fieldKey: ObjectKey(('nat', a))),
+          const FieldLabel('Severity', required: true),
+          KeyedSubtree(
+            key: ObjectKey(('sev', a)),
+            child: _dropdown(
+              a.severity.isEmpty ? null : a.severity,
+              a.fatal ? const ['Fatal'] : const ['Minor', 'Serious'],
+              (v) => setState(() => a.severity = v ?? ''),
+            ),
+          ),
+        ],
       ],
     );
   }
