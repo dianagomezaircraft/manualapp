@@ -76,9 +76,9 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
             child: ListView(
               padding: EdgeInsets.zero,
               children: [
-                const ClaimsP2Header(
+                ClaimsP2Header(
                   selected: ClaimsP2Tab.report,
-                  subtitle: ClaimsTheme.p2Subtitle,
+                  subtitle: compact ? null : ClaimsTheme.p2Subtitle,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
@@ -126,16 +126,18 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Choose the type of claim you need to report.',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    color: Colors.grey[600],
+                if (!compact) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Choose the type of claim you need to report.',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      color: Colors.grey[600],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
+                ],
+                SizedBox(height: compact ? 10 : 16),
                 for (final type in _types)
                   _TypeRow(
                     type: type,

@@ -494,11 +494,15 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                           Row(
                             children: [
                               TextButton.icon(
+                                style: TextButton.styleFrom(
+                                    foregroundColor: ClaimsTheme.navy),
                                 onPressed: () => _addFile(photo: true),
                                 icon: const Icon(Icons.photo_camera_outlined),
                                 label: const Text('Add photo'),
                               ),
                               TextButton.icon(
+                                style: TextButton.styleFrom(
+                                    foregroundColor: ClaimsTheme.navy),
                                 onPressed: () => _addFile(photo: false),
                                 icon: const Icon(Icons.attach_file),
                                 label: const Text('Attach a file'),

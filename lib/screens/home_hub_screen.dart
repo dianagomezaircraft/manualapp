@@ -23,7 +23,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   final AuthService _authService = AuthService();
   String _userName = 'User';
   String? _selectedQuick;
-  bool _claimsEnabled = false;
+  // Último valor conocido del flag: evita que la tarjeta Claims aparezca tarde.
+  static bool _lastClaimsFlag = true;
+  bool _claimsEnabled = _lastClaimsFlag;
 
   @override
   void initState() {
@@ -36,6 +38,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   Future<void> _loadClaimsFlag() async {
     final result = await ClaimsService.instance.isModuleEnabled();
     if (!mounted || !result.success || result.data == null) return;
+    _lastClaimsFlag = result.data!;
     setState(() => _claimsEnabled = result.data!);
   }
 
@@ -86,7 +89,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     ),
                   ),
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 24),
+                    padding: EdgeInsets.fromLTRB(
+                        16, MediaQuery.of(context).size.height < 640 ? 14 : 22, 16, 24),
                     children: [
                       _hubCard(
                         title: 'CLAIMS MANUAL',
@@ -180,8 +184,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     required String iconAsset,
     required VoidCallback onTap,
   }) {
+    // Adaptación por alto: en 320x568 caben las 3 tarjetas sobre la barra
+    // inferior; en 430x932 se escalan para no dejar tanto espacio vacío.
+    final h = MediaQuery.of(context).size.height;
+    final compact = h < 640;
+    final tall = h >= 880;
+    final vPad = compact ? 16.0 : (tall ? 38.0 : 30.0);
+    final gap = compact ? 10.0 : (tall ? 18.0 : 14.0);
+    final iconW = compact ? 40.0 : (tall ? 54.0 : 46.0);
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: EdgeInsets.only(bottom: gap),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -199,7 +211,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 30, 18, 30),
+            padding: EdgeInsets.fromLTRB(22, vPad, 18, vPad),
             child: Row(
               children: [
                 Expanded(
@@ -229,7 +241,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     ],
                   ),
                 ),
-                Image.asset(iconAsset, width: 46, fit: BoxFit.contain),
+                Image.asset(iconAsset, width: iconW, fit: BoxFit.contain),
               ],
             ),
           ),
