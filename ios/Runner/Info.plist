@@ -56,5 +56,9 @@
 	<string>We use Face ID to securely unlock the app.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>We need access to your photo library so you can attach photos to a claim.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>We need access to the camera so you can take photos to attach to a claim.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>The app does not use your location to submit a claim. A library included in the app may access location services.</string>
 </dict>
 </plist>
