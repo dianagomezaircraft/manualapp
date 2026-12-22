@@ -713,6 +713,7 @@ class InfoBanner extends StatelessWidget {
     this.color = const Color(0xFFFDF3E0),
     this.iconColor = ClaimsTheme.gold,
     this.icon = Icons.info_outline,
+    this.leftBar = false,
   });
 
   final String text;
@@ -720,19 +721,22 @@ class InfoBanner extends StatelessWidget {
   final Color iconColor;
   final IconData icon;
 
+  /// Barra de acento lateral (Propuesta 2) en lugar del borde completo.
+  final bool leftBar;
+
   @override
   Widget build(BuildContext context) {
     // Propuesta 2: si el texto trae dos partes, la primera va en negrita.
     final nl = text.indexOf('\n');
     final head = nl > 0 ? text.substring(0, nl) : null;
     final body = nl > 0 ? text.substring(nl + 1) : text;
-    return Container(
+    final content = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2C98F)),
+        borderRadius: leftBar ? null : BorderRadius.circular(14),
+        border: leftBar ? null : Border.all(color: const Color(0xFFE2C98F)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,6 +770,19 @@ class InfoBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (!leftBar) return content;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: iconColor),
+            Expanded(child: content),
+          ],
+        ),
       ),
     );
   }

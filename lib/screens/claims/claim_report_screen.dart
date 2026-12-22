@@ -24,6 +24,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   int _step = 1;
   bool _showErrors = false;
   bool _submitting = false;
+  bool _prefilled = false;
   String? _bannerError;
 
   static const _aircraftTypes = ['Airbus A320', 'Airbus A321', 'Boeing 737', 'Other'];
@@ -63,6 +64,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     final user = await _auth.getUserData();
     if (!mounted) return;
     setState(() {
+      _prefilled = true;
       _draft.fullName = name;
       _draft.email = email;
       final airline = user?['airline'];
@@ -100,15 +102,22 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     }
   }
 
+  /// "N required field(s) are missing. Complete them to continue." (Propuesta 2)
+  String _missingMessage(int n) =>
+      '$n required field${n > 1 ? 's are' : ' is'} missing. Complete them to continue.';
+
   bool _validate() {
     _bannerError = null;
     switch (_step) {
       case 1:
-        if (_draft.fullName.trim().isEmpty ||
-            _draft.airline.trim().isEmpty ||
-            _draft.email.trim().isEmpty ||
-            _draft.phone.trim().isEmpty) {
-          _bannerError = 'Complete the required contact fields to continue.';
+        final missing = [
+          _draft.fullName,
+          _draft.airline,
+          _draft.email,
+          _draft.phone,
+        ].where((v) => v.trim().isEmpty).length;
+        if (missing > 0) {
+          _bannerError = _missingMessage(missing);
           return false;
         }
         return true;
@@ -166,8 +175,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             missing.add('Describe the damage');
           }
           if (missing.isNotEmpty) {
-            _bannerError =
-                '${missing.length} required field${missing.length > 1 ? 's are' : ' is'} missing. Complete them to continue.';
+            _bannerError = _missingMessage(missing.length);
             return false;
           }
         }
@@ -263,6 +271,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Tras un intento fallido, el aviso y las notas por campo se recalculan con
+    // cada cambio: desaparecen en cuanto el campo es válido.
+    if (_showErrors) _validate();
     return Scaffold(
       backgroundColor: ClaimsTheme.formPage,
       body: Column(
@@ -317,7 +328,11 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                           },
                           onBack: _step == 1
                               ? null
-                              : () => setState(() => _step -= 1),
+                              : () => setState(() {
+                                    _step -= 1;
+                                    _showErrors = false;
+                                    _bannerError = null;
+                                  }),
                           continueLabel:
                               _step == _total ? 'Submit claim' : 'Continue',
                           showArrow: _step != _total,
@@ -439,16 +454,20 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
         const FieldLabel('Full name', required: true),
         _text((v) => _draft.fullName = v, _draft.fullName, 'Full name',
-            fieldKey: ValueKey('name-${_draft.fullName}')),
+            error: _showErrors && _draft.fullName.trim().isEmpty,
+            fieldKey: ValueKey('name-$_prefilled')),
         const FieldLabel('Airline', required: true),
         _text((v) => _draft.airline = v, _draft.airline, 'Airline',
-            fieldKey: ValueKey('airline-${_draft.airline}')),
+            error: _showErrors && _draft.airline.trim().isEmpty,
+            fieldKey: ValueKey('airline-$_prefilled')),
         const FieldLabel('Email', required: true),
         _text((v) => _draft.email = v, _draft.email, 'Email',
+            error: _showErrors && _draft.email.trim().isEmpty,
             type: TextInputType.emailAddress,
-            fieldKey: ValueKey('email-${_draft.email}')),
+            fieldKey: ValueKey('email-$_prefilled')),
         const FieldLabel('Phone', required: true),
         _text((v) => _draft.phone = v, _draft.phone, 'Phone',
+            error: _showErrors && _draft.phone.trim().isEmpty,
             type: TextInputType.phone),
       ],
     );
@@ -790,6 +809,8 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           _area((v) => _draft.injuriesText = v, _draft.injuriesText, 500),
           const SizedBox(height: 8),
           const InfoBanner(
+            icon: Icons.warning_amber_rounded,
+            leftBar: true,
             text: 'Please also open an Injuries claim for the people involved.',
           ),
         ],
@@ -961,7 +982,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       text: note,
       color: gold ? const Color(0xFFFDF3E0) : const Color(0xFFE8F1FB),
       barColor: gold ? ClaimsTheme.gold : const Color(0xFF5B8DEF),
-      icon: gold ? Icons.warning_amber_rounded : Icons.info_outline,
+      icon: Icons.warning_amber_rounded,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1194,15 +1215,22 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     TextInputType type = TextInputType.text,
     Key? fieldKey,
     Widget? suffix,
+    bool error = false,
   }) {
     return TextFormField(
       key: fieldKey,
       initialValue: value,
       keyboardType: type,
-      onChanged: onChanged,
+      onChanged: (v) {
+        onChanged(v);
+        if (_showErrors) setState(() {});
+      },
       style: const TextStyle(
           fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
       decoration: ClaimsTheme.field(hint).copyWith(
+        errorText: error ? 'This field is required' : null,
+        errorStyle: const TextStyle(
+            fontFamily: 'Inter', fontSize: 12, color: Color(0xFFE24C4B)),
         suffixIcon: suffix,
         suffixIconConstraints:
             const BoxConstraints(minWidth: 28, minHeight: 20),
@@ -1214,7 +1242,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       {bool error = false, String hint = ''}) {
     return TextFormField(
       initialValue: value,
-      onChanged: onChanged,
+      onChanged: (v) {
+        onChanged(v);
+        if (_showErrors) setState(() {});
+      },
       maxLines: 4,
       maxLength: max,
       style: const TextStyle(
