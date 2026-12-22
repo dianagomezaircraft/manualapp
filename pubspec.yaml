@@ -43,6 +43,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/p2/
     - assets/background_1.png
     - assets/background_building.png
     - assets/background.png

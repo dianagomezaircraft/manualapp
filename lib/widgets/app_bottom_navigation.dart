@@ -10,13 +10,20 @@ import '../screens/settings_screen.dart';
 class AppBottomNavigation extends StatelessWidget {
   final int selectedIndex;
 
+  /// Línea azul bajo el logo ARTS (pantallas de Claims en Propuesta 2).
+  final bool showIndicator;
+
   const AppBottomNavigation({
     super.key,
     required this.selectedIndex,
+    this.showIndicator = false,
   });
 
   void _onTap(BuildContext context, int index) {
-    if (index == selectedIndex) return;
+    // Home: si esta pantalla fue abierta encima de Start (p. ej. Claims
+    // manual), el toque debe volver a Start; solo se ignora en Start mismo.
+    final isStart = index == 0 && !Navigator.canPop(context);
+    if (index == selectedIndex && (index != 0 || isStart)) return;
 
     switch (index) {
       case 0:
@@ -73,14 +80,29 @@ class AppBottomNavigation extends StatelessWidget {
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _navIcon(context, Icons.home_outlined, 0),
-              _navIcon(context, Icons.search, 1),
-              _artsLogo(context, 2),
-              _navIcon(context, Icons.phone_outlined, 3),
-              _navIcon(context, Icons.settings, 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _navIcon(context, Icons.home_outlined, 0),
+                  _navIcon(context, Icons.search, 1),
+                  _artsLogo(context, 2),
+                  _navIcon(context, Icons.phone_outlined, 3),
+                  _navIcon(context, Icons.settings, 4),
+                ],
+              ),
+              if (showIndicator)
+                Container(
+                  width: 110,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF123157),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
             ],
           ),
         ),
