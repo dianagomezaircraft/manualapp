@@ -420,6 +420,8 @@ class ClaimsService {
     'heic',
     'gif',
     'pdf',
+    'mp4',
+    'mov',
   };
 
   String? validateFiles(List<ClaimAttachment> files, {int alreadyAttached = 0}) {
@@ -430,7 +432,7 @@ class ClaimsService {
     for (final file in files) {
       final ext = _extension(file.name);
       if (!allowedExtensions.contains(ext)) {
-        return '${file.name}: use JPEG, PNG, WEBP, HEIC, GIF or PDF.';
+        return '${file.name}: use JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF.';
       }
       final size = file.bytes?.length ?? 0;
       if (size <= 0) return '${file.name}: the file is empty.';
@@ -552,6 +554,10 @@ class ClaimsService {
         return 'image/heic';
       case 'gif':
         return 'image/gif';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
       case 'pdf':
         return 'application/pdf';
       default:
@@ -686,9 +692,30 @@ class ClaimsService {
       'authoritiesNotified': draft.authoritiesNotified,
       'authorityRef': n(draft.authorityRef),
       'injuredName': n(draft.injuredName),
-      'injuredRole': n(draft.injuredRole),
-      'numberInjured': n(draft.numberInjured),
-      'severity': n(draft.severity),
+      // Legacy single-person fields, summarised from the affected list.
+      'injuredRole': n(draft.affected.isEmpty
+          ? draft.injuredRole
+          : draft.affected.first.role),
+      'numberInjured': n(draft.affected.isEmpty
+          ? draft.numberInjured
+          : '${draft.affected.length}'),
+      'severity': n(draft.affected.isEmpty
+          ? draft.severity
+          : draft.affected.any((a) => a.fatal)
+              ? 'Fatal'
+              : draft.affected.any((a) => a.severity == 'Serious')
+                  ? 'Serious'
+                  : 'Minor'),
+      if (draft.affected.isNotEmpty)
+        'affectedPeople': [
+          for (final a in draft.affected)
+            {
+              'role': a.role,
+              'severity': a.severity,
+              'nationality': a.nationality.trim(),
+              if (kNumberInjuredPerAffected) 'numberInjured': a.numberInjured,
+            }
+        ],
       'medicalAttention': draft.medicalAttention,
       'hospital': n(draft.hospital),
       'witnesses': n(draft.witnesses),
