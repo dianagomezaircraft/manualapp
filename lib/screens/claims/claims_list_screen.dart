@@ -91,8 +91,8 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
               color: ClaimsTheme.navy,
               onRefresh: _load,
               child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                children: [
                 const Text(
                   'CLAIM TRACKING',
                   style: TextStyle(
@@ -104,9 +104,9 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Row(
+                Row(
                   children: [
-                    Expanded(
+                    const Expanded(
                       child: Text(
                         'My claims',
                         style: TextStyle(
@@ -117,8 +117,11 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                         ),
                       ),
                     ),
-                    Icon(Icons.assignment_outlined,
-                        color: ClaimsTheme.gold, size: 28),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14, right: 8),
+                      child: Image.asset('assets/p2/p2_header_shield.png',
+                          width: 28),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -177,33 +180,35 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                           if (mounted) _load();
                         },
                       )),
-                const SizedBox(height: 16),
-                if (!_loading)
-                  SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      onPressed: _report,
-                      icon: const Icon(Icons.add, size: 20),
-                      label: const Text(
-                        'Report a claim',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ClaimsTheme.gold,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
+              ),
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton.icon(
+                onPressed: _report,
+                icon: const Icon(Icons.add, size: 20),
+                label: const Text(
+                  'Report a claim',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ClaimsTheme.gold,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                ),
+              ),
             ),
           ),
         ],
