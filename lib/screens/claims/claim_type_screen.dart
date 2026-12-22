@@ -140,6 +140,7 @@ class _ClaimTypeScreenState extends State<ClaimTypeScreen> {
                 SizedBox(height: compact ? 10 : 16),
                 for (final type in _types)
                   _TypeRow(
+                    compact: compact,
                     type: type,
                     selected: _selected == type,
                     onTap: () => setState(() => _selected = type),
@@ -163,8 +164,11 @@ class _TypeRow extends StatelessWidget {
     required this.type,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
+  /// Pantallas cortas (320x568): textos y espacios más ajustados.
+  final bool compact;
   final ClaimType type;
   final bool selected;
   final VoidCallback onTap;
@@ -176,7 +180,7 @@ class _TypeRow extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 8 : 12),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
@@ -201,11 +205,11 @@ class _TypeRow extends StatelessWidget {
                   children: [
                     Text(
                       type.pickerTitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Inter',
                         fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                        color: Color(0xFF1B1B1B),
+                        fontSize: compact ? 16 : 18,
+                        color: const Color(0xFF1B1B1B),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -215,19 +219,19 @@ class _TypeRow extends StatelessWidget {
                           : type.pickerBody,
                       style: TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 14,
-                        height: 1.35,
+                        fontSize: compact ? 12.5 : 14,
+                        height: 1.3,
                         color: Colors.grey[600],
                       ),
                     ),
                     if (type == ClaimType.majorLoss) ...[
-                      const SizedBox(height: 4),
-                      const Text(
+                      SizedBox(height: compact ? 2 : 4),
+                      Text(
                         'Call ARTS / Howden by phone first',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                          fontSize: compact ? 12.5 : 14,
                           color: ClaimsTheme.gold,
                         ),
                       ),
