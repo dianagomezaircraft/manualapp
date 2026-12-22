@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -165,18 +164,12 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
     setState(() => _claim = result.data);
   }
 
-  Future<void> _addFile({required bool photo}) async {
+  Future<void> _addFile() async {
     final claim = _claim;
     if (claim == null || _updating || !_canUpload) return;
-    final picked = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      withData: true,
-      type: FileType.custom,
-      allowedExtensions: photo
-          ? const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif']
-          : const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'pdf'],
-    );
-    if (picked == null || !mounted) return;
+    final choice = await pickClaimAttachments(context);
+    if (choice == null || !mounted) return;
+    final (photo, picked) = choice;
     final files = <ClaimAttachment>[];
     for (final file in picked.files) {
       final bytes = file.bytes;
@@ -184,7 +177,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
       files.add(ClaimAttachment(
         name: file.name,
         sizeLabel: '',
-        isPhoto: photo || !file.name.toLowerCase().endsWith('.pdf'),
+        isPhoto: photo,
         bytes: bytes,
         path: kIsWeb ? null : file.path,
       ));
@@ -491,19 +484,10 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                               ),
                               )),
                         if (_canUpload)
-                          Row(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () => _addFile(photo: true),
-                                icon: const Icon(Icons.photo_camera_outlined),
-                                label: const Text('Add photo'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () => _addFile(photo: false),
-                                icon: const Icon(Icons.attach_file),
-                                label: const Text('Attach a file'),
-                              ),
-                            ],
+                          TextButton.icon(
+                            onPressed: _addFile,
+                            icon: const Icon(Icons.attach_file),
+                            label: const Text('Add attachment'),
                           ),
                         if (_isAdmin &&
                             _nextStatuses(claim.status).isNotEmpty)
