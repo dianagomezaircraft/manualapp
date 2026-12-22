@@ -11,8 +11,10 @@ import '../../widgets/claims/claims_widgets.dart';
 import 'claim_confirmation_screen.dart';
 
 class ClaimReportScreen extends StatefulWidget {
-  const ClaimReportScreen({super.key, required this.type});
+  const ClaimReportScreen({super.key, required this.type, this.initialStep = 1});
   final ClaimType type;
+  @visibleForTesting
+  final int initialStep;
 
   @override
   State<ClaimReportScreen> createState() => _ClaimReportScreenState();
@@ -53,6 +55,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   void initState() {
     super.initState();
     _draft.type = widget.type;
+    _step = widget.initialStep;
     _prefill();
   }
 
