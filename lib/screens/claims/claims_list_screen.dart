@@ -91,7 +91,7 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
               color: ClaimsTheme.navy,
               onRefresh: _load,
               child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               children: [
                 const Text(
                   'CLAIM TRACKING',
@@ -177,35 +177,40 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                           if (mounted) _load();
                         },
                       )),
-                const SizedBox(height: 16),
-                if (!_loading)
-                  SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      onPressed: _report,
-                      icon: const Icon(Icons.add, size: 20),
-                      label: const Text(
-                        'Report a claim',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ClaimsTheme.gold,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
             ),
           ),
+          // Fixed above the bottom menu so it stays visible however many
+          // claims there are; the list scrolls above it and never under it.
+          if (!_loading)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: _report,
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text(
+                    'Report a claim',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: ClaimsTheme.gold,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       bottomNavigationBar: const AppBottomNavigation(
