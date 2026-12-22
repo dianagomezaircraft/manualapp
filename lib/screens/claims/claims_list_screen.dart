@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/claims/p2_svg.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/claim.dart';
@@ -324,7 +325,8 @@ class _ClaimRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                Icon(Icons.chevron_right, color: Colors.grey[400]),
+                const P2Svg('assets/p2/logos/L08_flecha_fila_claim.svg',
+                    size: 18, zoom: 2.0),
               ],
             ),
           ),

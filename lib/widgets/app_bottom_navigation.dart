@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'claims/p2_svg.dart';
 
 // Screens
 import '../screens/home_hub_screen.dart';
@@ -86,11 +88,11 @@ class AppBottomNavigation extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _navIcon(context, Icons.home_outlined, 0),
-                  _navIcon(context, Icons.search, 1),
+                  _navIcon(context, 'assets/p2/logos/L03_tab_home.svg', 0),
+                  _navIcon(context, 'assets/p2/logos/L04_tab_search.svg', 1),
                   _artsLogo(context, 2),
-                  _navIcon(context, Icons.phone_outlined, 3),
-                  _navIcon(context, Icons.settings, 4),
+                  _navIcon(context, 'assets/p2/logos/L05_tab_contact_phone.svg', 3),
+                  _navIcon(context, 'assets/p2/logos/L06_tab_settings.svg', 4),
                 ],
               ),
               if (showIndicator)
@@ -110,7 +112,7 @@ class AppBottomNavigation extends StatelessWidget {
     );
   }
 
-  Widget _navIcon(BuildContext context, IconData icon, int index) {
+  Widget _navIcon(BuildContext context, String asset, int index) {
     final isSelected = selectedIndex == index;
 
     return InkWell(
@@ -118,9 +120,10 @@ class AppBottomNavigation extends StatelessWidget {
       onTap: () => _onTap(context, index),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Icon(
-          icon,
-          size: 26,
+        child: P2Svg(
+          asset,
+          size: 28,
+          zoom: 2.0,
           color: isSelected ? const Color(0xFF123157) : Colors.grey,
         ),
       ),
@@ -133,10 +136,9 @@ class AppBottomNavigation extends StatelessWidget {
       onTap: () => _onTap(context, index),
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Image.asset(
-          'assets/logoBlue.png',
-          width: 73,
-          height: 72,
+        child: SvgPicture.asset(
+          'assets/p2/logos/L02_ARTS_logo_barra_inferior.svg',
+          height: 84,
         ),
       ),
     );

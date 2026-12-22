@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../models/claim.dart';
 import '../../services/auth_service.dart';
 import '../../theme/claims_theme.dart';
 import 'claims_p2_nav.dart';
+import 'p2_svg.dart';
 
 enum ClaimsP2Tab { report, mine, contact }
 
@@ -91,11 +93,9 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
                                 ),
                               ),
                               if (!widget.showBack)
-                                Image.asset(
-                                  'assets/logoWhite.png',
-                                  height: 40,
-                                  errorBuilder: (_, __, ___) =>
-                                      const SizedBox.shrink(),
+                                SvgPicture.asset(
+                                  'assets/p2/logos/L01_ARTS_logo_header_blanco.svg',
+                                  height: 56,
                                 ),
                             ],
                           ),
@@ -272,8 +272,8 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
               ),
               if (phone) ...[
                 const SizedBox(width: 6),
-                const Icon(Icons.phone_outlined,
-                    size: 16, color: ClaimsTheme.navy),
+                const P2Svg('assets/p2/logos/L07_Contact_phone_derecha.svg',
+                    size: 18, zoom: 1.9),
               ],
             ],
           ),

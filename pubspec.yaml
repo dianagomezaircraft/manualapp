@@ -44,6 +44,7 @@ flutter:
 
   assets:
     - assets/p2/
+    - assets/p2/logos/
     - assets/background_1.png
     - assets/background_building.png
     - assets/background.png
