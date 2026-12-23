@@ -24,6 +24,8 @@ dependencies:
   local_auth: ^2.3.0
   google_fonts: ^6.2.1
   webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.7.0
+  webview_flutter_wkwebview: ^3.18.0
   web: ^1.1.1
   file_picker: ^8.1.7
   http_parser: ^4.1.2
