@@ -185,33 +185,6 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton.icon(
-                onPressed: _report,
-                icon: const Icon(Icons.add, size: 20),
-                label: const Text(
-                  'Report a claim',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: ClaimsTheme.gold,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
-                  ),
-                ),
-              ),
-            ),
-          ),
           // Fixed above the bottom menu so it stays visible however many
           // claims there are; the list scrolls above it and never under it.
           if (!_loading)
@@ -325,7 +298,7 @@ class _ClaimRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        claim.number,
+                        'Claim reference ${claim.number}',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 12,
@@ -333,7 +306,7 @@ class _ClaimRow extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        DateFormat('MMM d, yyyy').format(claim.reportedAt),
+                        'AC registry ${claim.registration ?? '—'} · Date of loss ${DateFormat('MMM d, yyyy').format(claim.lossDate ?? claim.reportedAt)}',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 12,

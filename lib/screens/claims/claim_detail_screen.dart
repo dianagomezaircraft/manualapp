@@ -288,7 +288,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              claim.number,
+                              'Claim reference ${claim.number}',
                               style: const TextStyle(
                                 fontFamily: 'Inter',
                                 fontWeight: FontWeight.w800,
@@ -330,9 +330,9 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _meta('Aircraft registration',
+                          _meta('AC registry',
                               claim.registration ?? '—'),
-                          _meta('Date of loss / damage (if known)', loss),
+                          _meta('Date of loss', loss),
                         ],
                       ),
                       const SizedBox(height: 12),

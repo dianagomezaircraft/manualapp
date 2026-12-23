@@ -671,13 +671,12 @@ class ClaimsService {
           : DateFormat('yyyy-MM-dd').format(draft.date!),
       'time': draft.time.trim(),
       'location': draft.location.trim(),
-      'policyNumber': n(draft.policyNumber),
+      'insurerClaimNumber': n(draft.insurerClaimNumber),
       'category': n(draft.category),
       'registration': n(draft.registration),
       'aircraftType': n(draft.aircraftType),
       'flightNumber': n(draft.flightNumber),
       'flightPhase': n(draft.flightPhase),
-      'aircraftStatus': n(draft.aircraftStatus),
       'description': n(draft.description),
       'estimatedAmount': n(draft.estimatedAmount),
       'damageOccurred': draft.damageOccurred,
@@ -691,7 +690,6 @@ class ClaimsService {
       'theirInsurer': n(draft.theirInsurer),
       'authoritiesNotified': draft.authoritiesNotified,
       'authorityRef': n(draft.authorityRef),
-      'injuredName': n(draft.injuredName),
       // Legacy single-person fields, summarised from the affected list.
       'injuredRole': n(draft.affected.isEmpty
           ? draft.injuredRole
@@ -712,9 +710,22 @@ class ClaimsService {
             {
               'role': a.role,
               'severity': a.severity,
-              'nationality': a.nationality.trim(),
               if (kNumberInjuredPerAffected) 'numberInjured': a.numberInjured,
             }
+        ],
+      if (draft.hasInjured || draft.hasFatal)
+        'nationalities': [
+          if (draft.hasInjured)
+            for (final x in draft.injuredNationalities)
+              {'status': 'injured', 'nationality': x.nationality, 'quantity': x.quantity},
+          if (draft.hasFatal)
+            for (final x in draft.fatalNationalities)
+              {'status': 'fatal', 'nationality': x.nationality, 'quantity': x.quantity},
+        ],
+      if (draft.extraAircraft.any((e) => e.isComplete))
+        'additionalAircraft': [
+          for (final e in draft.extraAircraft.where((e) => e.isComplete))
+            {'registration': e.registration.trim(), 'aircraftType': e.aircraftType},
         ],
       'medicalAttention': draft.medicalAttention,
       'hospital': n(draft.hospital),

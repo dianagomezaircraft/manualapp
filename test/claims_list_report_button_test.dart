@@ -64,7 +64,7 @@ void main() {
     final button = find.widgetWithText(ElevatedButton, 'Report a claim');
     final menu = find.byType(AppBottomNavigation);
     final list = find.byType(ListView);
-    final lastClaim = find.text('ARTS-${claimCount.toString().padLeft(6, '0')}');
+    final lastClaim = find.text('Claim reference ARTS-${claimCount.toString().padLeft(6, '0')}');
 
     // The list is longer than the screen, so this really is a scroll case.
     expect(find.text('All claims ($claimCount)'), findsOneWidget);

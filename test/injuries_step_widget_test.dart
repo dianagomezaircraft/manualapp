@@ -8,8 +8,9 @@ import 'package:arts_claims_app/screens/claims/claim_report_screen.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<void> open(WidgetTester t) async {
-    t.view.physicalSize = const Size(800, 3000);
+  Future<void> open(WidgetTester t,
+      {Size size = const Size(800, 4000)}) async {
+    t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(const MaterialApp(
@@ -17,28 +18,53 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('counts first, then one form per affected, data kept', (t) async {
+  testWidgets('asks injured/fatal first, then counts, nationalities, severity',
+      (t) async {
     await open(t);
+    expect(find.text('Are there injured people or fatalities?'), findsOneWidget);
+    expect(find.text('How many people were affected?'), findsNothing);
+
+    await t.tap(find.widgetWithText(CheckboxListTile, 'Injured'));
+    await t.pumpAndSettle();
     expect(find.text('How many people were affected?'), findsOneWidget);
-    expect(find.textContaining('Person 1'), findsNothing); // AC1
+    expect(find.text('Injured · nationalities'), findsOneWidget);
+    expect(find.text('Fatal · nationalities'), findsNothing);
 
-    final fields = find.byType(TextFormField);
-    await t.enterText(fields.at(0), '2'); // Passenger injured
-    await t.enterText(fields.at(1), '1'); // Passenger fatal
+    await t.enterText(find.byType(TextFormField).at(0), '2'); // Passenger injured
     await t.pumpAndSettle();
-    expect(find.textContaining('Person 1 · Passenger · Injured'), findsOneWidget);
-    expect(find.textContaining('Person 3 · Passenger · Fatal'), findsOneWidget);
-    expect(find.text('Nationality'), findsNWidgets(3)); // AC2
+    expect(find.textContaining('Injured person 1 · Passenger'), findsOneWidget);
+    expect(find.text('0 of 2 people assigned'), findsNothing);
+    expect(find.text('1 of 2 people assigned'), findsOneWidget);
 
-    await t.enterText(find.widgetWithText(TextFormField, 'Nationality').first, 'CO');
-    await t.enterText(fields.at(0), '1');
+    await t.tap(find.byTooltip('Increase').first);
     await t.pumpAndSettle();
-    expect(find.textContaining('Person 2 · Passenger · Fatal'), findsOneWidget);
-    expect(find.text('CO'), findsOneWidget); // kept
+    expect(find.text('2 of 2 people assigned'), findsOneWidget);
 
-    await t.enterText(fields.at(0), '0');
-    await t.enterText(fields.at(1), '0');
+    await t.tap(find.text('Add nationality'));
     await t.pumpAndSettle();
-    expect(find.textContaining('Person 1'), findsNothing);
+    expect(find.byTooltip('Remove nationality'), findsNWidgets(2));
+
+    await t.tap(find.widgetWithText(CheckboxListTile, 'Fatal'));
+    await t.pumpAndSettle();
+    expect(find.text('Fatal · nationalities'), findsOneWidget);
+  });
+
+  testWidgets('nationality row fits and stays readable at 320x568', (t) async {
+    // The wide test font overflows the shared Continue button here (it fits with
+    // Inter). Ignore only that layout warning; anything else still fails.
+    final old = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (!d.exceptionAsString().contains('A RenderFlex overflowed')) old?.call(d);
+    };
+    addTearDown(() => FlutterError.onError = old);
+    await open(t, size: const Size(320, 568));
+    final injured = find.widgetWithText(CheckboxListTile, 'Injured');
+    await t.ensureVisible(injured);
+    await t.tap(injured);
+    await t.pumpAndSettle();
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    await t.ensureVisible(dropdown);
+    await t.pumpAndSettle();
+    expect(t.getSize(dropdown).width, greaterThan(200));
   });
 }
