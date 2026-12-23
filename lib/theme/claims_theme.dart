@@ -12,6 +12,7 @@ class ClaimsTheme {
   static const formPage = Color(0xFFE8EDF1);
   /// Texto oscuro de títulos y etiquetas en Propuesta 2.
   static const ink = Color(0xFF1D2B42);
+  static const error = Color(0xFFE24C4B);
   static const cardRadius = 16.0;
   static const p2Subtitle =
       'Access the loss prevention measures and the key steps and contacts you would need in the event of a loss.';
