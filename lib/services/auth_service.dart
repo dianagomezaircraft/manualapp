@@ -130,6 +130,12 @@ class AuthService {
     return prefs.getString('userEmail') ?? '';
   }
 
+  // Get user id
+  Future<String> getUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('userId') ?? '';
+  }
+
   // Get user role
   Future<String> getUserRole() async {
     final prefs = await SharedPreferences.getInstance();

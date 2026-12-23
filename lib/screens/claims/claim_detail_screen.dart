@@ -9,6 +9,7 @@ import '../../services/claims_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
+import 'claim_messages_screen.dart';
 
 class ClaimDetailScreen extends StatefulWidget {
   const ClaimDetailScreen({super.key, required this.claimId});
@@ -354,6 +355,23 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                         claim.damage ??
                             claim.fields['description'] ??
                             '—',
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: NavyButton(
+                          label: 'View messages',
+                          icon: Icons.chat_bubble_outline,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ClaimMessagesScreen(
+                                claimId: claim.id,
+                                claimNumber: claim.number,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 14),
                       const Text(
