@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:arts_claims_app/screens/claims/claim_messages_screen.dart';
 import 'package:arts_claims_app/screens/settings_screen.dart';
+import 'package:arts_claims_app/services/messages_repository.dart';
 import 'package:arts_claims_app/services/notification_permission_service.dart';
 import 'package:arts_claims_app/widgets/notification_permission.dart';
 
@@ -173,6 +175,11 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     await openConversation(tester);
     expect(tester.takeException(), isNull);
+
+    // Answer it: an open explanation would block the ones in later tests.
+    await tester.ensureVisible(find.text('Not now'));
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
   });
 
   group('Settings row', () {
@@ -251,5 +258,33 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Biometric Unlock'), findsOneWidget);
     expect(find.text('Logout'), findsOneWidget);
+  });
+
+  testWidgets('opening a conversation asks once and keeps it usable',
+      (tester) async {
+    Future<void> openConversation() async {
+      await tester.pumpWidget(MaterialApp(
+        home: ClaimMessagesScreen(
+          key: UniqueKey(),
+          claimId: 'c1',
+          claimNumber: 'IN-2026-0147',
+          repository: FakeMessagesRepository(
+              currentUserId: 'u1', scenario: 'empty', delay: Duration.zero),
+          notifications: service,
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await openConversation();
+    expect(find.text(title), findsOneWidget);
+    await tester.tap(find.text('Turn on notifications'));
+    await tester.pumpAndSettle();
+    expect(phone.requests, 1);
+    expect(find.textContaining('No messages yet'), findsOneWidget);
+
+    await openConversation();
+    expect(find.text(title), findsNothing);
+    expect(phone.requests, 1);
   });
 }

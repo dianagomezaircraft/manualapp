@@ -58,7 +58,11 @@ class StubRepo implements MessagesRepository {
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({'userId': 'u1'});
+    SharedPreferences.setMockInitialValues({
+      'userId': 'u1',
+      // Already asked, so the explanation does not cover the conversation.
+      'notification_permission_answered': true,
+    });
     MessageOutbox.instance.clear();
   });
 
