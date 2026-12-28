@@ -19,7 +19,7 @@ class ClaimMessagesScreen extends StatefulWidget {
   final String claimId;
   final String claimNumber;
 
-  /// Defaults to the in-memory fake. TODO pendiente C2-E1b.1.
+  /// Defaults to [createMessagesRepository].
   final MessagesRepository? repository;
 
   @override
@@ -45,8 +45,7 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen> {
   Future<void> _start() async {
     _userId = await AuthService().getUserId();
     if (!mounted) return;
-    _repo = widget.repository ??
-        FakeMessagesRepository(currentUserId: _userId);
+    _repo = widget.repository ?? createMessagesRepository(_userId);
     await _loadLatest();
   }
 

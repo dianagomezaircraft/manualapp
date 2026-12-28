@@ -276,6 +276,28 @@ class ClaimsService {
     return types;
   }
 
+  /// Raw entries of GET /claims/{id}/messages (read only).
+  ///
+  /// The response is `{success, data: [...], count}` (seen on 2026-12-28; not in
+  /// the Swagger). The entries follow its `ClaimMessage` schema, still unverified.
+  Future<ClaimsResult<List<dynamic>>> messages(String claimId) async {
+    final result = await _request(() async {
+      final token = await _requireToken();
+      return http.get(
+        Uri.parse('${ApiConfig.baseUrl}/claims/$claimId/messages'),
+        headers: _headers(token),
+      );
+    });
+    final data = result.data?['data'];
+    final ok = result.success && data is List;
+    return ClaimsResult(
+      success: ok,
+      data: ok ? data : null,
+      error: ok ? null : result.error ?? 'Could not load messages.',
+      needsLogin: result.needsLogin,
+    );
+  }
+
   Future<ClaimsResult<Claim>> getClaim(String id) async {
     final encoded = Uri.encodeComponent(id);
     final airlineId = await _resolveAirlineId(null);

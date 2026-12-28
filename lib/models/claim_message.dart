@@ -10,6 +10,26 @@ class ClaimMessage {
     this.status = MessageStatus.sent,
   });
 
+  /// Fields of the Swagger `ClaimMessage` schema. Throws on a missing or
+  /// invalid id, body or createdAt.
+  ///
+  /// TODO confirm with backend: `outbound` is not documented; it is treated as
+  /// the airline's side.
+  factory ClaimMessage.fromJson(
+    Map<String, dynamic> json, {
+    required String currentUserId,
+  }) {
+    final mine = json['direction'] == 'outbound';
+    return ClaimMessage(
+      id: json['id'] as String,
+      authorId:
+          mine ? currentUserId : (json['senderEmail'] as String? ?? 'agent'),
+      authorName: mine ? 'You' : 'ARTS',
+      text: json['body'] as String,
+      sentAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+
   /// Dedup key. For messages created in the app it is the local id and it
   /// must survive retries.
   /// TODO pendiente C2-E1b.1: how the server id maps to this local id.

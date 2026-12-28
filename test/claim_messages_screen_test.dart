@@ -114,7 +114,8 @@ void main() {
 
   testWidgets('scripts and links are shown literally and are not tappable',
       (t) async {
-    const raw = '<script>alert(1)</script> http://x.y/z';
+    // The 'а' in the host is Cyrillic on purpose (look-alike link).
+    const raw = '<script>alert(1)</script> http://r\u0430re.link';
     await open(t, StubRepo([ok([msg(1, text: raw)])]));
     expect(find.text(raw), findsOneWidget);
     final rich = t.widget<RichText>(
