@@ -1,6 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:arts_claims_app/models/claim_message.dart';
+import 'package:arts_claims_app/services/claims_service.dart';
 import 'package:arts_claims_app/services/messages_repository.dart';
 
 ClaimMessage msg(String id, int day, {String text = 'x'}) => ClaimMessage(
@@ -53,8 +59,83 @@ void main() {
       cursor = page.nextCursor;
       requests++;
     } while (cursor != null);
-    expect(requests, 3);
-    expect(all.length, 45);
-    expect(ids(all).toSet().length, 45);
+    expect(requests, 4);
+    expect(all.length, 61);
+    expect(ids(all).toSet().length, 61);
+    expect(all.where((m) => m.status == MessageStatus.failed).length, 1);
+  });
+
+  test('fake repository has empty and single-message scenarios', () async {
+    Future<int> count(String scenario) async => (await FakeMessagesRepository(
+                currentUserId: 'u1', scenario: scenario, delay: Duration.zero)
+            .fetch('c1'))
+        .data!
+        .messages
+        .length;
+    expect(await count('empty'), 0);
+    expect(await count('one'), 1);
+  });
+
+  test('reads the Swagger fields; inbound is the agent, outbound is mine', () {
+    Map<String, dynamic> json(String direction) => {
+          'id': 'a1',
+          'direction': direction,
+          'senderEmail': 'agent@example.com',
+          'body': '<b>hi</b>',
+          'createdAt': '2026-11-20T10:00:00.000Z',
+        };
+    final agent = ClaimMessage.fromJson(json('inbound'), currentUserId: 'u1');
+    expect(agent.authorId, 'agent@example.com');
+    expect(agent.authorName, 'ARTS');
+    expect(agent.text, '<b>hi</b>');
+    expect(agent.sentAt, DateTime.utc(2026, 11, 20, 10));
+    expect(
+        ClaimMessage.fromJson(json('outbound'), currentUserId: 'u1').authorId,
+        'u1');
+  });
+
+  group('API repository', () {
+    setUp(() => SharedPreferences.setMockInitialValues({'accessToken': 't'}));
+
+    Future<(ClaimsResult<MessagePage>, List<String>)> fetch(
+        Object body, [int status = 200]) async {
+      final calls = <String>[];
+      final result = await http.runWithClient(
+        () => ApiMessagesRepository(currentUserId: 'u1').fetch('c1'),
+        () => MockClient((r) async {
+          calls.add('${r.method} ${r.url.path}');
+          return http.Response(jsonEncode(body), status);
+        }),
+      );
+      return (result, calls);
+    }
+
+    test('only reads, and returns everything as one page', () async {
+      final (result, calls) = await fetch({
+        'success': true,
+        'data': [
+          {
+            'id': 'a1',
+            'direction': 'inbound',
+            'body': 'hello',
+            'createdAt': '2026-11-20T10:00:00Z',
+          }
+        ],
+      });
+      expect(calls, ['GET /api/claims/c1/messages']);
+      expect(result.data!.messages.single.text, 'hello');
+      expect(result.data!.nextCursor, isNull);
+    });
+
+    test('an unexpected response is an error, not an empty conversation',
+        () async {
+      for (final body in [
+        {'success': true},
+        {'success': true, 'data': [{'id': 'a1'}]},
+      ]) {
+        final (result, _) = await fetch(body);
+        expect(result.success, isFalse);
+      }
+    });
   });
 }

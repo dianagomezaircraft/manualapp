@@ -10,8 +10,7 @@ class MessagePage {
   final String? nextCursor;
 }
 
-/// TODO pendiente C2-E1b.1: the real implementation (endpoint, payload,
-/// cursor format, errors). Screens only depend on this interface.
+/// Screens only depend on this interface.
 abstract class MessagesRepository {
   /// Newest page when [cursor] is null.
   Future<ClaimsResult<MessagePage>> fetch(String claimId, {String? cursor});
@@ -20,13 +19,67 @@ abstract class MessagesRepository {
   Future<ClaimsResult<ClaimMessage>> retry(String claimId, ClaimMessage message);
 }
 
+/// Sample data instead of the API, only when asked for:
+/// `--dart-define=FAKE_MESSAGES=many` (also `one` or `empty`).
+const _fakeMessages = String.fromEnvironment('FAKE_MESSAGES');
+
+MessagesRepository createMessagesRepository(String currentUserId) =>
+    _fakeMessages.isEmpty
+        ? ApiMessagesRepository(currentUserId: currentUserId)
+        : FakeMessagesRepository(
+            currentUserId: currentUserId, scenario: _fakeMessages);
+
+/// TODO pendiente C2-E1b.1: the endpoint has no pagination, so everything comes
+/// as one page. Pass the cursor along once the backend offers it.
+class ApiMessagesRepository implements MessagesRepository {
+  ApiMessagesRepository({required this.currentUserId});
+
+  final String currentUserId;
+
+  @override
+  Future<ClaimsResult<MessagePage>> fetch(String claimId,
+      {String? cursor}) async {
+    final result = await ClaimsService.instance.messages(claimId);
+    final data = result.data;
+    if (data == null) {
+      return ClaimsResult(
+          success: false,
+          error: result.error,
+          needsLogin: result.needsLogin);
+    }
+    try {
+      return ClaimsResult(
+        success: true,
+        data: MessagePage([
+          for (final entry in data)
+            ClaimMessage.fromJson(entry as Map<String, dynamic>,
+                currentUserId: currentUserId),
+        ]),
+      );
+    } catch (_) {
+      return const ClaimsResult(
+          success: false, error: 'Could not load messages.');
+    }
+  }
+
+  /// The API has no way to send, and it never returns failed messages.
+  @override
+  Future<ClaimsResult<ClaimMessage>> retry(
+          String claimId, ClaimMessage message) async =>
+      const ClaimsResult(success: false, error: 'Sending is not available.');
+}
+
 /// In-memory sample data (fictitious). Every claim shows the same conversation.
-/// TODO pendiente C2-E1b.1: replace with the real repository.
 class FakeMessagesRepository implements MessagesRepository {
   FakeMessagesRepository({
     required String currentUserId,
+    String scenario = 'many',
     this.delay = const Duration(milliseconds: 600),
-  }) : _messages = _sample(currentUserId);
+  }) : _messages = switch (scenario) {
+          'empty' => [],
+          'one' => [_sample(currentUserId).last],
+          _ => _sample(currentUserId),
+        };
 
   static const pageSize = 20;
 
@@ -77,7 +130,7 @@ class FakeMessagesRepository implements MessagesRepository {
     final last = DateTime(2026, 11, 20, 10);
     return [
       // Older history, so there is something to page through.
-      for (var i = 0; i < 40; i++)
+      for (var i = 0; i < 56; i++)
         add(
           i.isEven,
           i.isEven
