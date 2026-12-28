@@ -88,7 +88,7 @@ extension ClaimStatusX on ClaimStatus {
   String get label {
     switch (this) {
       case ClaimStatus.open:
-        return 'Open';
+        return 'Received';
       case ClaimStatus.inReview:
         return 'In review';
       case ClaimStatus.awaitingYou:
@@ -107,7 +107,7 @@ extension ClaimStatusX on ClaimStatus {
   String get p2Label {
     switch (this) {
       case ClaimStatus.open:
-        return 'Open';
+        return 'Received';
       case ClaimStatus.inReview:
       case ClaimStatus.awaitingYou:
         return 'In progress';
@@ -401,6 +401,9 @@ String? _statusCode(dynamic raw) {
 }
 
 class ClaimDraft {
+  /// Kept between retries so the backend creates a single claim.
+  String? idempotencyKey;
+
   ClaimType? type;
   String fullName = '';
   String airline = '';

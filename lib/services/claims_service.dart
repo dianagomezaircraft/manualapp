@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:intl/intl.dart';
@@ -16,12 +17,16 @@ class ClaimsResult<T> {
   final bool needsLogin;
   final Map<String, String> fieldErrors;
 
+  /// HTTP status of a failed request; null when no response arrived.
+  final int? statusCode;
+
   const ClaimsResult({
     required this.success,
     this.data,
     this.error,
     this.needsLogin = false,
     this.fieldErrors = const {},
+    this.statusCode,
   });
 }
 
@@ -320,7 +325,7 @@ class ClaimsService {
       draft,
       airlineId: admin ? airlineId : null,
     );
-    final idempotencyKey =
+    final idempotencyKey = draft.idempotencyKey ??=
         '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(0x7fffffff)}';
 
     final result = await _request(
@@ -342,6 +347,12 @@ class ClaimsService {
     );
 
     if (!result.success) {
+      // Only a definite rejection frees the key. After a lost connection or a
+      // server error the claim may already exist, so the retry must reuse it.
+      final code = result.statusCode;
+      if (code != null && code < 500 && code != 409) {
+        draft.idempotencyKey = null;
+      }
       return ClaimsResult(
         success: false,
         error: result.error,
@@ -654,6 +665,9 @@ class ClaimsService {
       return t.isEmpty ? null : t;
     }
 
+    // A field hidden by its Yes/No question is not sent, even if it has text.
+    String? when(bool? answer, String v) => answer == true ? n(v) : null;
+
     final map = <String, dynamic>{
       'type': (draft.type ?? ClaimType.incident).name,
       'fullName': draft.fullName.trim(),
@@ -675,11 +689,13 @@ class ClaimsService {
       'description': n(draft.description),
       'estimatedAmount': n(draft.estimatedAmount),
       'damageOccurred': draft.damageOccurred,
-      'damageDescription': n(draft.damageDescription),
+      'damageDescription': when(draft.damageOccurred, draft.damageDescription),
       'injuriesOccurred': draft.injuriesOccurred,
-      'injuriesText': n(draft.injuriesText),
+      'injuriesText': when(draft.injuriesOccurred, draft.injuriesText),
       'thirdPartyInvolved': draft.thirdPartyInvolved,
-      'thirdPartyName': n(draft.thirdPartyName),
+      'thirdPartyName': draft.type == ClaimType.majorLoss
+          ? when(draft.thirdPartyInvolved, draft.thirdPartyName)
+          : n(draft.thirdPartyName),
       'thirdPartyType': n(draft.thirdPartyType),
       'thirdPartyContact': n(draft.thirdPartyContact),
       'theirInsurer': n(draft.theirInsurer),
@@ -690,7 +706,7 @@ class ClaimsService {
       'numberInjured': n(draft.numberInjured),
       'severity': n(draft.severity),
       'medicalAttention': draft.medicalAttention,
-      'hospital': n(draft.hospital),
+      'hospital': when(draft.medicalAttention, draft.hospital),
       'witnesses': n(draft.witnesses),
       'claimDamage': n(draft.claimDamage),
       'amountClaimed': n(draft.amountClaimed),
@@ -742,6 +758,7 @@ class ClaimsService {
             success: false,
             error: _errorMessage(decoded),
             fieldErrors: _fieldErrors(decoded),
+            statusCode: response.statusCode,
           );
         }
         return ClaimsResult(success: true, data: decoded);
@@ -765,6 +782,7 @@ class ClaimsService {
             'Could not complete the request (${response.statusCode}).',
         needsLogin: response.statusCode == 401,
         fieldErrors: _fieldErrors(decoded),
+        statusCode: response.statusCode,
       );
     } on _AuthRequired {
       return const ClaimsResult(
@@ -772,8 +790,19 @@ class ClaimsService {
         error: 'Please log in to continue.',
         needsLogin: true,
       );
+    } on http.ClientException catch (e) {
+      debugPrint('Claims request failed: $e');
+      return const ClaimsResult(
+        success: false,
+        error:
+            'We could not connect. Check your internet connection and try again.',
+      );
     } catch (e) {
-      return ClaimsResult(success: false, error: 'Network error: $e');
+      debugPrint('Claims request failed: $e');
+      return const ClaimsResult(
+        success: false,
+        error: 'Something went wrong. Please try again.',
+      );
     }
   }
 
