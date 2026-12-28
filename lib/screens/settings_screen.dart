@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../services/airline_service.dart';
 import '../services/chapters_service.dart';
 import '../widgets/app_bottom_navigation.dart';
+import '../widgets/notification_permission.dart';
 import 'login_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -119,47 +120,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sectionTitle('User'),
-                _infoTile('Email', data.email),
-                const SizedBox(height: 24),
-                _sectionTitle('Airline'),
-                if (airline == null)
-                  _infoTile('Name', 'Not assigned')
-                else ...[
-                  _infoTile('Name', airline.name),
-                  _infoTile('Code', airline.code),
-                  _infoTile(
-                    'Status',
-                    airline.active ? 'Active' : 'Inactive',
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _sectionTitle('User'),
+                        _infoTile('Email', data.email),
+                        const SizedBox(height: 24),
+                        _sectionTitle('Airline'),
+                        if (airline == null)
+                          _infoTile('Name', 'Not assigned')
+                        else ...[
+                          _infoTile('Name', airline.name),
+                          _infoTile('Code', airline.code),
+                          _infoTile(
+                            'Status',
+                            airline.active ? 'Active' : 'Inactive',
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        _sectionTitle('Manual'),
+                        _infoTile(
+                          'Last Updated',
+                          data.lastChapterUpdate != null
+                              ? DateFormat('MMM dd, yyyy')
+                                  .format(data.lastChapterUpdate!.toLocal())
+                              : 'N/A',
+                        ),
+                        const SizedBox(height: 24),
+                        _sectionTitle('Security'),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Biometric Unlock'),
+                          subtitle: const Text('Use fingerprint or Face ID to unlock'),
+                          activeColor: const Color(0xFF123157),
+                          value: data.biometricEnabled,
+                          onChanged: (val) async {
+                            final prefs = await SharedPreferences.getInstance();
+                            await prefs.setBool('biometric_enabled', val);
+                            if (!mounted) return;
+                            setState(() {
+                              _dataFuture = _loadData();
+                            });
+                          },
+                        ),
+                        const NotificationSettingsTile(),
+                      ],
+                    ),
                   ),
-                ],
-                const SizedBox(height: 24),
-                _sectionTitle('Manual'),
-                _infoTile(
-                  'Last Updated',
-                  data.lastChapterUpdate != null
-                      ? DateFormat('MMM dd, yyyy')
-                          .format(data.lastChapterUpdate!.toLocal())
-                      : 'N/A',
                 ),
-                const SizedBox(height: 24),
-                _sectionTitle('Security'),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Biometric Unlock'),
-                  subtitle: const Text('Use fingerprint or Face ID to unlock'),
-                  activeColor: const Color(0xFF123157),
-                  value: data.biometricEnabled,
-                  onChanged: (val) async {
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.setBool('biometric_enabled', val);
-                    if (!mounted) return;
-                    setState(() {
-                      _dataFuture = _loadData();
-                    });
-                  },
-                ),
-                const Spacer(),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
