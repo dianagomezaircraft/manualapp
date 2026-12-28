@@ -8,6 +8,7 @@ import 'package:arts_claims_app/models/claim_message.dart';
 import 'package:arts_claims_app/screens/claims/claim_messages_screen.dart';
 import 'package:arts_claims_app/screens/login_screen.dart';
 import 'package:arts_claims_app/services/claims_service.dart';
+import 'package:arts_claims_app/services/message_outbox.dart';
 import 'package:arts_claims_app/services/messages_repository.dart';
 
 ClaimMessage msg(int n,
@@ -27,13 +28,17 @@ ClaimsResult<MessagePage> ok(List<ClaimMessage> list, {String? next}) =>
     ClaimsResult(success: true, data: MessagePage(list, nextCursor: next));
 
 class StubRepo implements MessagesRepository {
-  StubRepo(this.pages);
+  StubRepo(this.pages, {this.canSend = false});
+
+  @override
+  final bool canSend;
 
   /// Returned one per fetch, in order. A Future keeps that fetch pending.
   final List<FutureOr<ClaimsResult<MessagePage>>> pages;
   final cursors = <String?>[];
   final retried = <String>[];
-  Completer<ClaimsResult<ClaimMessage>> send = Completer();
+  final sentTexts = <String>[];
+  Completer<ClaimsResult<ClaimMessage>> reply = Completer();
 
   @override
   Future<ClaimsResult<MessagePage>> fetch(String claimId,
@@ -43,15 +48,19 @@ class StubRepo implements MessagesRepository {
   }
 
   @override
-  Future<ClaimsResult<ClaimMessage>> retry(
+  Future<ClaimsResult<ClaimMessage>> send(
       String claimId, ClaimMessage message) {
     retried.add(message.id);
-    return send.future;
+    sentTexts.add(message.text);
+    return reply.future;
   }
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({'userId': 'u1'}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'userId': 'u1'});
+    MessageOutbox.instance.clear();
+  });
 
   Future<StubRepo> open(WidgetTester t, StubRepo repo) async {
     await t.pumpWidget(MaterialApp(
@@ -184,7 +193,7 @@ void main() {
 
   testWidgets('failed message can be retried without duplicating', (t) async {
     final failed = msg(1, mine: true, status: MessageStatus.failed);
-    final repo = await open(t, StubRepo([ok([failed])]));
+    final repo = await open(t, StubRepo([ok([failed])], canSend: true));
     expect(find.textContaining('Not sent'), findsOneWidget);
     expect(t.getSize(find.byType(TextButton)).height, greaterThanOrEqualTo(48));
 
@@ -193,13 +202,13 @@ void main() {
     expect(find.textContaining('Sending…'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
 
-    repo.send.complete(const ClaimsResult(success: false));
+    repo.reply.complete(const ClaimsResult(success: false));
     await t.pumpAndSettle();
     expect(find.textContaining('Not sent'), findsOneWidget);
 
-    repo.send = Completer();
+    repo.reply = Completer();
     await t.tap(find.text('Retry'));
-    repo.send.complete(ClaimsResult(
+    repo.reply.complete(ClaimsResult(
         success: true, data: failed.copyWith(status: MessageStatus.sent)));
     await t.pumpAndSettle();
     expect(find.text('message 1'), findsOneWidget);
@@ -253,5 +262,167 @@ void main() {
     await t.scrollUntilVisible(find.text('message 1'), 200, scrollable: list);
     await t.pumpAndSettle();
     expect(repo.cursors, [null, 'p2', 'p2']); // end of history: no more calls
+  });
+
+  group('composer', () {
+    final send = find.widgetWithText(ElevatedButton, 'Send');
+    const sendError = "Couldn't send. Check your connection and try again.";
+    const done = ClaimsResult<ClaimMessage>(success: true);
+    const fail = ClaimsResult<ClaimMessage>(success: false);
+
+    bool enabled(WidgetTester t) =>
+        t.widget<ElevatedButton>(send).onPressed != null;
+
+    StubRepo sender(List<FutureOr<ClaimsResult<MessagePage>>> pages) =>
+        StubRepo(pages, canSend: true);
+
+    Future<void> write(WidgetTester t, String text) async {
+      await t.enterText(find.byType(TextField), text);
+      await t.pump();
+    }
+
+    String typed(WidgetTester t) =>
+        t.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    Finder bubble(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+
+    testWidgets('no composer while the repository cannot send', (t) async {
+      await open(t, StubRepo([ok([])]));
+      expect(find.byType(TextField), findsNothing);
+      expect(send, findsNothing);
+    });
+
+    testWidgets('valid text: sending, then sent', (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, '  Hello  ');
+      await t.tap(send);
+      await t.pump();
+      expect(bubble('Hello'), findsOneWidget);
+      expect(find.textContaining('Sending…'), findsOneWidget);
+      expect(typed(t), isEmpty);
+
+      repo.reply.complete(done);
+      await t.pumpAndSettle();
+      expect(find.textContaining('· Sent'), findsOneWidget);
+      expect(repo.sentTexts, ['Hello']);
+    });
+
+    testWidgets('double tap creates one message; button off while sending',
+        (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, 'Hello');
+      await t.tap(send);
+      await t.tap(send); // no frame in between
+      await t.pump();
+      await write(t, 'Another');
+      expect(enabled(t), isFalse);
+      await t.tap(send);
+      expect(repo.sentTexts, ['Hello']);
+      expect(bubble('Hello'), findsOneWidget);
+
+      repo.reply.complete(done);
+      await t.pumpAndSettle();
+      expect(enabled(t), isTrue);
+    });
+
+    testWidgets('empty or blank text is not sent; counter', (t) async {
+      final repo = await open(t, sender([ok([])]));
+      expect(find.text('2000 characters left'), findsOneWidget);
+      for (final text in ['', '   \n ']) {
+        await write(t, text);
+        expect(enabled(t), isFalse);
+        await t.tap(send);
+      }
+      await write(t, 'Hello');
+      expect(find.text('1995 characters left'), findsOneWidget);
+      await write(t, 'a' * 2001);
+      expect(find.text('-1 characters left'), findsOneWidget);
+      expect(enabled(t), isFalse);
+      expect(repo.sentTexts, isEmpty);
+    });
+
+    testWidgets('network error: warns, keeps the text, retries with same id',
+        (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, 'Hello');
+      await t.tap(send);
+      repo.reply.complete(fail);
+      await t.pumpAndSettle();
+      expect(find.text(sendError), findsOneWidget);
+      expect(bubble('Hello'), findsOneWidget);
+      expect(find.textContaining('Not sent'), findsOneWidget);
+
+      repo.reply = Completer();
+      await t.tap(find.text('Retry'));
+      repo.reply.complete(done);
+      await t.pumpAndSettle();
+      expect(bubble('Hello'), findsOneWidget);
+      expect(find.textContaining('· Sent'), findsOneWidget);
+      expect(repo.retried.length, 2);
+      expect(repo.retried.toSet().length, 1);
+    });
+
+    testWidgets('a thrown error does not leave the message sending', (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, 'Hello');
+      await t.tap(send);
+      repo.reply.completeError(Exception('boom'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Not sent'), findsOneWidget);
+    });
+
+    testWidgets('draft and failed message survive leaving the screen',
+        (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, 'Hello');
+      await t.tap(send);
+      await t.pump();
+      await write(t, 'half written');
+      await t.pumpWidget(const SizedBox()); // leave while sending
+      repo.reply.complete(fail);
+      await t.pumpAndSettle();
+
+      await open(t, sender([ok([])]));
+      expect(typed(t), 'half written');
+      expect(bubble('Hello'), findsOneWidget);
+      expect(find.textContaining('Not sent'), findsOneWidget);
+    });
+
+    testWidgets('server copy of a "failed" message replaces it', (t) async {
+      final repo = await open(t, sender([ok([])]));
+      await write(t, 'Hello');
+      await t.tap(send);
+      repo.reply.complete(fail); // saved, but the reply was lost
+      await t.pumpAndSettle();
+      final id = repo.retried.single;
+
+      await t.pumpWidget(const SizedBox());
+      await open(
+        t,
+        sender([
+          ok([
+            ClaimMessage(
+                id: id,
+                authorId: 'u1',
+                authorName: 'You',
+                text: 'Hello',
+                sentAt: DateTime.now())
+          ])
+        ]),
+      );
+      expect(bubble('Hello'), findsOneWidget);
+      expect(find.textContaining('Not sent'), findsNothing);
+    });
+
+    testWidgets('fits a small phone with the keyboard open', (t) async {
+      t.view.physicalSize = const Size(320, 568);
+      t.view.devicePixelRatio = 1;
+      t.view.viewInsets = const FakeViewPadding(bottom: 260);
+      addTearDown(t.view.reset);
+      await open(t, sender([ok([msg(1)])]));
+      await write(t, 'one\ntwo\nthree\nfour');
+      expect(t.takeException(), isNull);
+    });
   });
 }

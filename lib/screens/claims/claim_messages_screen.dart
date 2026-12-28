@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../models/claim_message.dart';
 import '../../services/auth_service.dart';
+import '../../services/message_outbox.dart';
 import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
@@ -11,6 +12,8 @@ import '../login_screen.dart';
 
 // TODO ARTS: final wording of the connection error is pending.
 const _connectionError = 'Connection error. Please try again.';
+// TODO ARTS: final wording of the composer is pending.
+const _sendError = "Couldn't send. Check your connection and try again.";
 
 /// What the conversation shows. Only [_Data] keeps messages on screen.
 sealed class _View {
@@ -59,7 +62,11 @@ class ClaimMessagesScreen extends StatefulWidget {
 class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     with WidgetsBindingObserver {
   late final MessagesRepository _repo;
+  final _outbox = MessageOutbox.instance;
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
   String _userId = '';
+  bool _ready = false;
   _View _view = const _Loading();
   Future<void>? _inFlight;
   String? _olderError;
@@ -69,12 +76,16 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _outbox.addListener(_onOutbox);
     _start();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _outbox.removeListener(_onOutbox);
+    _input.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -88,7 +99,26 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     _userId = await AuthService().getUserId();
     if (!mounted) return;
     _repo = widget.repository ?? createMessagesRepository(_userId);
+    _input.text = _outbox.draft(_key);
+    setState(() => _ready = true);
     await _refresh();
+  }
+
+  String get _key => '$_userId/${widget.claimId}';
+
+  void _onOutbox() => setState(() {});
+
+  /// Fetched messages plus the ones written in the app. The server copy wins
+  /// only once it says sent.
+  List<ClaimMessage> get _messages {
+    final view = _view;
+    final server = view is _Data ? view.messages : const <ClaimMessage>[];
+    final sent = {
+      for (final m in server)
+        if (m.status == MessageStatus.sent) m.id
+    };
+    return mergeMessages(server,
+        _outbox.messages(_key).where((m) => !sent.contains(m.id)).toList());
   }
 
   void _reload() {
@@ -104,22 +134,16 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     final result = await _repo.fetch(widget.claimId);
     if (!mounted) return;
     if (result.needsLogin) {
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-        (route) => false,
-      );
+      _goToLogin();
       return;
     }
     final view = _view;
     final page = result.data;
     if (!result.success || page == null) {
       // A failed refresh must not hide what is already on screen.
-      if (view is _Data) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(_connectionError)));
-      } else {
-        setState(() => _view = const _Failed());
+      if (view is! _Data) setState(() => _view = const _Failed());
+      if (view is _Data || _outbox.messages(_key).isNotEmpty) {
+        _notify(_connectionError);
       }
       return;
     }
@@ -156,21 +180,43 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     });
   }
 
-  Future<void> _retry(ClaimMessage message) async {
-    void put(ClaimMessage m) {
-      final view = _view as _Data;
-      setState(() =>
-          _view = _Data(mergeMessages(view.messages, [m]), view.cursor));
-    }
+  void _notify(String text) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text)));
 
-    put(message.copyWith(status: MessageStatus.sending));
-    final result = await _repo.retry(widget.claimId, message);
-    if (!mounted) return;
-    final sent = result.data;
-    put(result.success && sent != null
-        ? sent
-        : message.copyWith(status: MessageStatus.failed));
+  void _send() {
+    final text = _input.text.trim();
+    if (validateMessage(text) != null || _outbox.isSending(_key)) return;
+    // Cleared before any await: a second tap finds nothing to send, and the
+    // text lives on in the bubble.
+    _input.clear();
+    _outbox.saveDraft(_key, '');
+    _deliver(ClaimMessage(
+      id: newMessageId(),
+      authorId: _userId,
+      authorName: 'You',
+      text: text,
+      sentAt: DateTime.now(),
+      status: MessageStatus.sending,
+    ));
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
+
+  /// Sends a new message or retries a failed one, keeping its id.
+  Future<void> _deliver(ClaimMessage message) async {
+    final result = await _outbox.send(_repo, widget.claimId, _key, message);
+    if (!mounted || result == null || result.success) return;
+    if (result.needsLogin) {
+      _goToLogin();
+    } else {
+      _notify(_sendError);
+    }
+  }
+
+  void _goToLogin() => Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +225,8 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
       body: Column(
         children: [
           const ClaimsP2Header(selected: ClaimsP2Tab.mine, showBack: true),
+          // Hidden with the keyboard open, so the composer fits small phones.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
@@ -207,6 +255,7 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
             ),
           ),
           Expanded(child: _body()),
+          if (_ready && _repo.canSend) _composer(),
         ],
       ),
       bottomNavigationBar: const AppBottomNavigation(
@@ -218,6 +267,7 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
 
   Widget _body() {
     final view = _view;
+    final messages = _messages;
     if (view is _Loading) {
       return const Center(
           child: CircularProgressIndicator(color: ClaimsTheme.navy));
@@ -226,7 +276,8 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
       color: ClaimsTheme.navy,
       onRefresh: _refresh,
       child: switch (view) {
-        _Data() => _list(view),
+        _ when messages.isNotEmpty => _list(
+            messages, view is _Data ? view.cursor : null),
         _Failed() => _centered(_loadError(_connectionError, _reload)),
         _ => _centered(const Text(
             'No messages yet',
@@ -253,18 +304,73 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     );
   }
 
-  Widget _list(_Data view) {
-    final count = view.messages.length;
+  Widget _composer() {
+    final error = validateMessage(_input.text);
+    final left = kMaxMessageLength - _input.text.trim().length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 3,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: ClaimsTheme.field('Write a message'),
+                  style: const TextStyle(
+                      fontFamily: 'Inter', fontSize: 14, color: ClaimsTheme.ink),
+                  onChanged: (text) {
+                    _outbox.saveDraft(_key, text);
+                    setState(() {});
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 112,
+                child: NavyButton(
+                  label: 'Send',
+                  icon: null,
+                  onPressed: error != null || _outbox.isSending(_key)
+                      ? null
+                      : _send,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$left characters left',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 11,
+              color: left < 0 ? ClaimsTheme.error : Colors.grey[600],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _list(List<ClaimMessage> messages, String? cursor) {
+    final count = messages.length;
     // Reversed: opens at the newest message, and older pages are appended at
     // the far end, so the scroll position does not move. Pull to refresh is
     // therefore at the oldest end of a long conversation.
     return ListView.builder(
+      controller: _scroll,
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      itemCount: count + (view.cursor == null ? 0 : 1),
+      itemCount: count + (cursor == null ? 0 : 1),
       itemBuilder: (_, i) {
-        if (i < count) return _bubble(view.messages[count - 1 - i]);
+        if (i < count) return _bubble(messages[count - 1 - i]);
         return _olderLoader();
       },
     );
@@ -309,7 +415,7 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     );
   }
 
-  Widget _retryButton(VoidCallback onPressed, String semantics) {
+  Widget _retryButton(VoidCallback? onPressed, String semantics) {
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
@@ -408,7 +514,11 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
               ),
             ),
             if (failed)
-              _retryButton(() => _retry(m), 'Retry sending message'),
+              _retryButton(
+                  _outbox.isSending(_key)
+                      ? null
+                      : () => _deliver(m),
+                  'Retry sending message'),
           ],
         ),
       ),
