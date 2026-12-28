@@ -15,12 +15,17 @@ abstract class MessagesRepository {
   /// Newest page when [cursor] is null.
   Future<ClaimsResult<MessagePage>> fetch(String claimId, {String? cursor});
 
-  /// Sends a failed message again, keeping its id.
-  Future<ClaimsResult<ClaimMessage>> retry(String claimId, ClaimMessage message);
+  /// False hides the composer.
+  bool get canSend;
+
+  /// Sends a new or failed message. [ClaimMessage.id] is the idempotency key:
+  /// sending the same id twice must store a single message.
+  Future<ClaimsResult<ClaimMessage>> send(String claimId, ClaimMessage message);
 }
 
 /// Sample data instead of the API, only when asked for:
-/// `--dart-define=FAKE_MESSAGES=many` (also `one` or `empty`).
+/// `--dart-define=FAKE_MESSAGES=many` (also `one`, `empty` or `offline`, where
+/// the first send of each screen fails).
 const _fakeMessages = String.fromEnvironment('FAKE_MESSAGES');
 
 MessagesRepository createMessagesRepository(String currentUserId) =>
@@ -62,9 +67,12 @@ class ApiMessagesRepository implements MessagesRepository {
     }
   }
 
-  /// The API has no way to send, and it never returns failed messages.
+  /// TODO pendiente C2-E3.1: the API has no way to send yet.
   @override
-  Future<ClaimsResult<ClaimMessage>> retry(
+  bool get canSend => false;
+
+  @override
+  Future<ClaimsResult<ClaimMessage>> send(
           String claimId, ClaimMessage message) async =>
       const ClaimsResult(success: false, error: 'Sending is not available.');
 }
@@ -75,7 +83,8 @@ class FakeMessagesRepository implements MessagesRepository {
     required String currentUserId,
     String scenario = 'many',
     this.delay = const Duration(milliseconds: 600),
-  }) : _messages = switch (scenario) {
+  })  : _failNextSend = scenario == 'offline',
+        _messages = switch (scenario) {
           'empty' => [],
           'one' => [_sample(currentUserId).last],
           _ => _sample(currentUserId),
@@ -85,6 +94,10 @@ class FakeMessagesRepository implements MessagesRepository {
 
   final Duration delay;
   final List<ClaimMessage> _messages;
+  bool _failNextSend;
+
+  @override
+  bool get canSend => true;
 
   @override
   Future<ClaimsResult<MessagePage>> fetch(String claimId,
@@ -102,12 +115,20 @@ class FakeMessagesRepository implements MessagesRepository {
   }
 
   @override
-  Future<ClaimsResult<ClaimMessage>> retry(
+  Future<ClaimsResult<ClaimMessage>> send(
       String claimId, ClaimMessage message) async {
     await Future<void>.delayed(delay);
+    if (_failNextSend) {
+      _failNextSend = false;
+      return const ClaimsResult(success: false, error: 'Simulated failure');
+    }
     final sent = message.copyWith(status: MessageStatus.sent);
     final i = _messages.indexWhere((m) => m.id == message.id);
-    if (i >= 0) _messages[i] = sent;
+    if (i >= 0) {
+      _messages[i] = sent;
+    } else {
+      _messages.add(sent);
+    }
     return ClaimsResult(success: true, data: sent);
   }
 

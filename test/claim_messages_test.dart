@@ -138,4 +138,39 @@ void main() {
       }
     });
   });
+
+  test('validateMessage: empty, blank, valid, at the limit and past it', () {
+    expect(validateMessage(''), MessageError.empty);
+    expect(validateMessage('   \n\t '), MessageError.empty);
+    expect(validateMessage('Hola'), isNull);
+    expect(validateMessage('a' * kMaxMessageLength), isNull);
+    expect(validateMessage(' ${'a' * kMaxMessageLength} '), isNull);
+    expect(validateMessage('a' * (kMaxMessageLength + 1)), MessageError.tooLong);
+  });
+
+  test('newMessageId: UUID v4, different every time', () {
+    final ids = {for (var i = 0; i < 100; i++) newMessageId()};
+    expect(ids.length, 100);
+    expect(
+        ids.first,
+        matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+            r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+  });
+
+  test('fake repository: the same id is stored once; offline fails first',
+      () async {
+    final repo = FakeMessagesRepository(
+        currentUserId: 'u1', scenario: 'offline', delay: Duration.zero);
+    final m = ClaimMessage(
+        id: newMessageId(),
+        authorId: 'u1',
+        authorName: 'You',
+        text: 'Hola',
+        sentAt: DateTime(2027));
+    expect((await repo.send('c1', m)).success, isFalse);
+    expect((await repo.send('c1', m)).success, isTrue);
+    expect((await repo.send('c1', m)).success, isTrue);
+    final page = (await repo.fetch('c1')).data!;
+    expect(page.messages.where((x) => x.id == m.id).length, 1);
+  });
 }
