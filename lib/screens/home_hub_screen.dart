@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/claims_service.dart';
+import '../services/push_navigation.dart';
 import '../theme/claims_theme.dart';
 import '../widgets/app_bottom_navigation.dart';
 import 'category_screen.dart';
@@ -32,6 +33,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     _userName = widget.userName;
     _loadName();
     _loadClaimsFlag();
+    // A tapped notice waiting for the session to start.
+    PushNavigator.instance.openPending(Navigator.of(context));
   }
 
   Future<void> _loadClaimsFlag() async {
