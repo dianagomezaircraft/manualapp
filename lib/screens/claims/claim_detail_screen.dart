@@ -6,20 +6,34 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/claim.dart';
 import '../../services/auth_service.dart';
 import '../../services/claims_service.dart';
+import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
+import '../../widgets/claims/claim_conversation_gate.dart';
 import '../../widgets/claims/claims_widgets.dart';
-import 'claim_messages_screen.dart';
 
 class ClaimDetailScreen extends StatefulWidget {
-  const ClaimDetailScreen({super.key, required this.claimId});
+  const ClaimDetailScreen({
+    super.key,
+    required this.claimId,
+    this.loadClaim,
+    this.moduleEnabled,
+    this.messages,
+  });
   final String claimId;
+
+  /// Replaceable in tests; default to the API.
+  final Future<ClaimsResult<Claim>> Function(String id)? loadClaim;
+  final ModuleCheck? moduleEnabled;
+  final MessagesRepository? messages;
 
   @override
   State<ClaimDetailScreen> createState() => _ClaimDetailScreenState();
 }
 
-class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
+class _ClaimDetailScreenState extends State<ClaimDetailScreen>
+    with WidgetsBindingObserver {
+  bool _moduleOn = false;
   Claim? _claim;
   bool _loading = true;
   bool _updating = false;
@@ -30,7 +44,42 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Reloads the module state and the unread indicator.
+    if (state == AppLifecycleState.resumed && !_loading) _load();
+  }
+
+  ModuleCheck get _checkModule =>
+      widget.moduleEnabled ?? ClaimsService.instance.conversationEnabled;
+
+  Future<void> _loadModule() async {
+    final on = await _checkModule();
+    if (mounted) setState(() => _moduleOn = on);
+  }
+
+  Future<void> _openConversation(Claim claim) async {
+    await Navigator.push(
+      context,
+      claimConversationRoute(
+        claimId: claim.id,
+        claimNumber: claim.number,
+        moduleEnabled: _checkModule,
+        repository: widget.messages,
+      ),
+    );
+    // Read messages clear the indicator; the module may have been switched off.
+    if (mounted) await _load();
   }
 
   Future<void> _load() async {
@@ -39,13 +88,15 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
       _error = null;
       _actionError = null;
     });
+    _loadModule(); // Not awaited: it must not delay the claim.
     final role = await AuthService().getUserRole();
     _isAdmin = role.toUpperCase() == 'SUPER_ADMIN';
     final cached = ClaimsService.instance.byId(widget.claimId);
     if (cached != null) {
       _claim = cached;
     }
-    final result = await ClaimsService.instance.getClaim(widget.claimId);
+    final result = await (widget.loadClaim ?? ClaimsService.instance.getClaim)(
+        widget.claimId);
     if (!mounted) return;
     if (!result.success || result.data == null) {
       setState(() {
@@ -356,23 +407,10 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                             claim.fields['description'] ??
                             '—',
                       ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: NavyButton(
-                          label: 'View messages',
-                          icon: Icons.chat_bubble_outline,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ClaimMessagesScreen(
-                                claimId: claim.id,
-                                claimNumber: claim.number,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      if (_moduleOn) ...[
+                        const SizedBox(height: 14),
+                        _conversationButton(claim),
+                      ],
                       const SizedBox(height: 14),
                       const Text(
                         'Photos',
@@ -410,7 +448,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                   child: SizedBox(
                                     width: 96,
                                     height: 72,
-                                    child: a.isPhoto && url != null
+                                    child: a.isPhoto && !a.isVideo && url != null
                                         ? Image.network(
                                             url,
                                             fit: BoxFit.cover,
@@ -426,9 +464,11 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                         : ColoredBox(
                                             color: const Color(0xFFE8EEF5),
                                             child: Icon(
-                                              a.isPhoto
-                                                  ? Icons.photo_outlined
-                                                  : Icons.attach_file,
+                                              a.isVideo
+                                                  ? Icons.videocam_outlined
+                                                  : a.isPhoto
+                                                      ? Icons.photo_outlined
+                                                      : Icons.attach_file,
                                               color: Colors.grey[500],
                                             ),
                                           ),
@@ -468,7 +508,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                 color: Colors.transparent,
                                 child: ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: a.isPhoto && a.hasFreshUrl
+                                leading: a.isPhoto && !a.isVideo && a.hasFreshUrl
                                     ? ClipRRect(
                                         borderRadius: BorderRadius.circular(6),
                                         child: Image.network(
@@ -484,9 +524,11 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                         ),
                                       )
                                     : Icon(
-                                        a.isPhoto
-                                            ? Icons.image_outlined
-                                            : Icons.picture_as_pdf_outlined,
+                                        a.isVideo
+                                            ? Icons.videocam_outlined
+                                            : a.isPhoto
+                                                ? Icons.image_outlined
+                                                : Icons.picture_as_pdf_outlined,
                                         color: ClaimsTheme.navy,
                                       ),
                                 title: Text(a.name,
@@ -534,6 +576,26 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
       bottomNavigationBar: const AppBottomNavigation(
         selectedIndex: -1,
         showIndicator: true,
+      ),
+    );
+  }
+
+  Widget _conversationButton(Claim claim) {
+    return Badge(
+      isLabelVisible: claim.unreadMessages > 0,
+      backgroundColor: ClaimsTheme.error,
+      offset: const Offset(-12, -4),
+      label: Semantics(
+        label: 'New messages',
+        child: Text('${claim.unreadMessages}'),
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: NavyButton(
+          label: 'Conversation',
+          icon: Icons.chat_bubble_outline,
+          onPressed: () => _openConversation(claim),
+        ),
       ),
     );
   }

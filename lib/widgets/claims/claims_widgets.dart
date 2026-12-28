@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../models/claim.dart';
@@ -1019,4 +1020,27 @@ Future<(bool, FilePickerResult)?> pickClaimAttachments(
     allowedExtensions: media ? null : const ['pdf'],
   );
   return picked == null ? null : (media, picked);
+}
+
+/// Count field of the Injuries step: whole numbers only (no letters, signs or
+/// decimals), no leading zeros, and never above [max]. The field shows what is
+/// really used, so it never keeps a value such as 99999 that was cut down.
+class AffectedCountFormatter extends TextInputFormatter {
+  const AffectedCountFormatter({this.max = kMaxAffectedPerRole});
+  final int max;
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(text: '');
+    }
+    final n = int.parse(digits.length > 9 ? '9' * 9 : digits);
+    final text = '${n > max ? max : n}';
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 }

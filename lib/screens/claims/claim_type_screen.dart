@@ -215,7 +215,7 @@ class _TypeRow extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       type == ClaimType.majorLoss
-                          ? 'Serious aircraft damage and death or serious injury incident.'
+                          ? 'Serious aircraft damage and/or multiple deaths or serious injuries (accident).'
                           : type.pickerBody,
                       style: TextStyle(
                         fontFamily: 'Inter',

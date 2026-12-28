@@ -91,7 +91,19 @@ class ClaimsService {
       return const ClaimsResult(success: true, data: true);
     }
     final enabled = _flagEnabled(result.data);
+    _lastModuleAnswer = enabled;
     return ClaimsResult(success: true, data: enabled);
+  }
+
+  bool? _lastModuleAnswer;
+
+  /// Whether the conversation may be shown now. Asks the server every time; if
+  /// that fails, uses its last answer, and false if it never answered.
+  Future<bool> conversationEnabled() async {
+    final result = await isModuleEnabled();
+    if (result.needsLogin) return false;
+    // isModuleEnabled reports "on" after a failure, so only trust the cache.
+    return _lastModuleAnswer ?? false;
   }
 
   bool _flagEnabled(Map<String, dynamic>? body) {
@@ -383,18 +395,31 @@ class ClaimsService {
     if (pending.isEmpty) {
       return ClaimsResult(success: true, data: claim);
     }
-    final uploaded = await uploadFiles(claimId: claim.id, files: pending);
-    if (!uploaded.success) {
+    // Se sube un archivo por petición: si el servidor rechaza uno (p. ej. un
+    // video), los demás adjuntos igual quedan guardados en el claim.
+    var latest = claim;
+    final failed = <String>[];
+    var needsLogin = false;
+    for (final file in pending) {
+      final uploaded = await uploadFiles(claimId: claim.id, files: [file]);
+      if (uploaded.success && uploaded.data != null) {
+        latest = uploaded.data!;
+      } else {
+        failed.add(file.name);
+        needsLogin = needsLogin || uploaded.needsLogin;
+      }
+    }
+    if (failed.isNotEmpty) {
+      final saved = pending.length - failed.length;
       return ClaimsResult(
         success: false,
-        data: claim,
+        data: latest,
         error:
-            'Claim ${claim.number} was created, but the files could not be uploaded. ${uploaded.error ?? ''}'
-                .trim(),
-        needsLogin: uploaded.needsLogin,
+            'Claim ${claim.number} was created. $saved of ${pending.length} files were saved; these could not be uploaded: ${failed.join(', ')}.',
+        needsLogin: needsLogin,
       );
     }
-    return uploaded;
+    return ClaimsResult(success: true, data: latest);
   }
 
   Future<ClaimsResult<Claim>> updateStatus({
@@ -434,6 +459,8 @@ class ClaimsService {
 
   static const int maxFiles = 10;
   static const int maxFileBytes = 10 * 1024 * 1024;
+  // Videos (about 10-20 minutes) get a higher limit than images and PDFs.
+  static const int maxVideoBytes = 200 * 1024 * 1024;
   static const Set<String> allowedExtensions = {
     'jpg',
     'jpeg',
@@ -458,7 +485,13 @@ class ClaimsService {
       }
       final size = file.bytes?.length ?? 0;
       if (size <= 0) return '${file.name}: the file is empty.';
-      if (size > maxFileBytes) return '${file.name}: each file must be 10 MB or less.';
+      if (file.isVideo) {
+        if (size > maxVideoBytes) {
+          return '${file.name}: each video must be 200 MB or less.';
+        }
+      } else if (size > maxFileBytes) {
+        return '${file.name}: each file must be 10 MB or less.';
+      }
     }
     return null;
   }

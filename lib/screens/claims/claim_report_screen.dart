@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/nationalities.dart';
@@ -945,13 +946,14 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   Widget _injuredPerson() {
     Widget count(String role, Map<String, int> counts) => _text(
           (v) => setState(() {
-            final n = (int.tryParse(v) ?? 0).clamp(0, 99);
+            final n = (int.tryParse(v) ?? 0).clamp(0, kMaxAffectedPerRole);
             n == 0 ? counts.remove(role) : counts[role] = n;
             _draft.syncAffected(_roles);
           }),
           (counts[role] ?? 0) == 0 ? '' : '${counts[role]}',
           '0',
           type: TextInputType.number,
+          formatters: const [AffectedCountFormatter()],
         );
 
     Widget kindToggle(String label, bool value, ValueChanged<bool> onChanged) =>
@@ -1011,6 +1013,11 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           const SizedBox(height: 20),
           const Text('How many people were affected?',
               style: _sectionTitleStyle),
+          Text(
+            'Whole numbers only, up to $kMaxAffectedPerRole per role.',
+            style: TextStyle(
+                fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+          ),
           for (final role in _roles) ...[
             FieldLabel(role),
             Row(
@@ -1180,7 +1187,8 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                   color: ClaimsTheme.ink),
             ),
           ),
-          button(Icons.add, 'Increase', value < 99 ? () => onChanged(value + 1) : null),
+          button(Icons.add, 'Increase',
+              value < kMaxAffectedPerRole ? () => onChanged(value + 1) : null),
         ],
       ),
     );
@@ -1318,7 +1326,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ),
         const SizedBox(height: 8),
         Text(
-          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF, max 10 MB each',
+          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each · MP4 or MOV video, max 200 MB',
           style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
         ),
         ..._draft.files.map(_fileRow),
@@ -1390,7 +1398,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
-            onPressed: () => setState(() => _draft.files.remove(f)),
+            onPressed: () => setState(() {
+              _draft.files.remove(f);
+              _bannerError = null;
+            }),
           ),
         ],
       ),
@@ -1408,18 +1419,43 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             color: const Color(0xFFD9DDE3),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: a.bytes == null
-              ? const Icon(Icons.image, color: Colors.white)
-              : Image.memory(
-                  Uint8List.fromList(a.bytes!),
-                  fit: BoxFit.cover,
-                ),
+          child: a.isVideo
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.videocam, color: Colors.white, size: 30),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : a.bytes == null
+                  ? const Icon(Icons.image, color: Colors.white)
+                  : Image.memory(
+                      Uint8List.fromList(a.bytes!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image, color: Colors.white),
+                    ),
         ),
         Positioned(
           top: 4,
           right: 4,
           child: GestureDetector(
-            onTap: () => setState(() => _draft.photos.remove(a)),
+            onTap: () => setState(() {
+              _draft.photos.remove(a);
+              _bannerError = null;
+            }),
             child: const CircleAvatar(
               radius: 11,
               backgroundColor: Color(0xFF4B5563),
@@ -1486,11 +1522,13 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     Key? fieldKey,
     Widget? suffix,
     bool error = false,
+    List<TextInputFormatter>? formatters,
   }) {
     return TextFormField(
       key: fieldKey,
       initialValue: value,
       keyboardType: type,
+      inputFormatters: formatters,
       onChanged: (v) {
         onChanged(v);
         if (_showErrors) setState(() {});

@@ -154,6 +154,13 @@ class ClaimAttachment {
     this.path,
   });
 
+  bool get isVideo {
+    final lower = name.toLowerCase();
+    return (mimeType?.startsWith('video/') ?? false) ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov');
+  }
+
   bool get hasFreshUrl {
     final value = url?.trim() ?? '';
     if (value.isEmpty) return false;
@@ -323,7 +330,13 @@ class Claim {
     this.fields = const {},
     this.attachments = const [],
     this.events = const [],
+    this.unreadMessages = 0,
   });
+
+  /// New replies not read yet.
+  /// TODO pending backend: the API has no such field, so nothing is read from
+  /// the JSON. `--dart-define=FAKE_UNREAD=3` simulates it.
+  final int unreadMessages;
 
   factory Claim.fromJson(Map<String, dynamic> json) {
     final formRaw = json['form'];
@@ -390,6 +403,7 @@ class Claim {
           .map((e) => ClaimAttachment.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       events: events,
+      unreadMessages: const int.fromEnvironment('FAKE_UNREAD'),
     );
   }
 }
@@ -406,6 +420,10 @@ String? _statusCode(dynamic raw) {
 /// KAN-22: show "number injured" in each affected person's form.
 /// false = it only lives in the initial per-role count (pending confirmation).
 const kNumberInjuredPerAffected = false;
+
+/// Most injured (or fatal) people that can be entered per role. One form is
+/// built for each person, so this also keeps the step usable.
+const kMaxAffectedPerRole = 300;
 
 /// One injured / fatal person of an Injuries claim (one form each).
 class AffectedPerson {
