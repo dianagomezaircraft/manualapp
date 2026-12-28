@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:arts_claims_app/models/claim_message.dart';
 import 'package:arts_claims_app/screens/claims/claim_messages_screen.dart';
+import 'package:arts_claims_app/screens/login_screen.dart';
 import 'package:arts_claims_app/services/claims_service.dart';
 import 'package:arts_claims_app/services/messages_repository.dart';
 
@@ -28,8 +29,8 @@ ClaimsResult<MessagePage> ok(List<ClaimMessage> list, {String? next}) =>
 class StubRepo implements MessagesRepository {
   StubRepo(this.pages);
 
-  /// Returned one per fetch, in order.
-  final List<ClaimsResult<MessagePage>> pages;
+  /// Returned one per fetch, in order. A Future keeps that fetch pending.
+  final List<FutureOr<ClaimsResult<MessagePage>>> pages;
   final cursors = <String?>[];
   final retried = <String>[];
   Completer<ClaimsResult<ClaimMessage>> send = Completer();
@@ -64,9 +65,103 @@ void main() {
   double centerX(WidgetTester t, String text) =>
       t.getCenter(find.text(text)).dx;
 
-  testWidgets('empty conversation', (t) async {
-    await open(t, StubRepo([ok([])]));
-    expect(find.textContaining('No messages yet'), findsOneWidget);
+  const connectionError = 'Connection error. Please try again.';
+  const offline = ClaimsResult<MessagePage>(
+      success: false, error: 'Network error: SocketException');
+
+  Future<void> pull(WidgetTester t, Finder on) async {
+    await t.fling(on, const Offset(0, 400), 1000);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> resume(WidgetTester t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('loading: indicator while the first fetch is pending', (t) async {
+    final pending = Completer<ClaimsResult<MessagePage>>();
+    await t.pumpWidget(MaterialApp(
+      home: ClaimMessagesScreen(
+          claimId: 'c1',
+          claimNumber: 'IN-2026-0147',
+          repository: StubRepo([pending.future])),
+    ));
+    await t.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('No messages yet'), findsNothing);
+
+    pending.complete(ok([]));
+    await t.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('No messages yet'), findsOneWidget);
+  });
+
+  testWidgets('empty conversation, and pulling down asks again', (t) async {
+    final repo = await open(t, StubRepo([ok([]), ok([msg(1)])]));
+    expect(find.text('No messages yet'), findsOneWidget);
+
+    await pull(t, find.text('No messages yet'));
+    expect(repo.cursors.length, 2);
+    expect(find.text('message 1'), findsOneWidget);
+  });
+
+  testWidgets('connection error: generic text, Retry asks again', (t) async {
+    final repo = await open(t, StubRepo([offline, ok([msg(1)])]));
+    expect(find.text(connectionError), findsOneWidget);
+    expect(find.textContaining('SocketException'), findsNothing);
+
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(repo.cursors.length, 2);
+    expect(find.text('message 1'), findsOneWidget);
+    expect(find.text(connectionError), findsNothing);
+  });
+
+  testWidgets('pull down and app resume add new messages without duplicates',
+      (t) async {
+    final repo = await open(
+      t,
+      StubRepo([
+        ok([msg(1), msg(2)]),
+        ok([msg(1), msg(2), msg(3)]),
+        ok([msg(2), msg(3), msg(4)]),
+      ]),
+    );
+
+    await pull(t, find.text('message 1'));
+    expect(repo.cursors.length, 2);
+
+    await resume(t);
+    expect(repo.cursors.length, 3);
+    for (var n = 1; n <= 4; n++) {
+      expect(find.text('message $n'), findsOneWidget);
+    }
+  });
+
+  testWidgets('refresh: list stays visible, one request at a time', (t) async {
+    final pending = Completer<ClaimsResult<MessagePage>>();
+    final repo = await open(t, StubRepo([ok([msg(1)]), pending.future]));
+
+    await resume(t);
+    await resume(t);
+    expect(repo.cursors.length, 2);
+    expect(find.text('message 1'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    pending.complete(offline);
+    await t.pumpAndSettle();
+    expect(find.text('message 1'), findsOneWidget);
+    expect(find.text(connectionError), findsOneWidget); // SnackBar
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('expired session goes to login', (t) async {
+    await open(
+      t,
+      StubRepo([const ClaimsResult(success: false, needsLogin: true)]),
+    );
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets('one message of mine is on the right, with time and status',

@@ -7,6 +7,36 @@ import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
+import '../login_screen.dart';
+
+// TODO ARTS: final wording of the connection error is pending.
+const _connectionError = 'Connection error. Please try again.';
+
+/// What the conversation shows. Only [_Data] keeps messages on screen.
+sealed class _View {
+  const _View();
+}
+
+class _Loading extends _View {
+  const _Loading();
+}
+
+class _Empty extends _View {
+  const _Empty();
+}
+
+class _Failed extends _View {
+  const _Failed();
+}
+
+class _Data extends _View {
+  const _Data(this.messages, this.cursor);
+
+  final List<ClaimMessage> messages;
+
+  /// Cursor of the next older page; null = no more.
+  final String? cursor;
+}
 
 class ClaimMessagesScreen extends StatefulWidget {
   const ClaimMessagesScreen({
@@ -26,72 +56,112 @@ class ClaimMessagesScreen extends StatefulWidget {
   State<ClaimMessagesScreen> createState() => _ClaimMessagesScreenState();
 }
 
-class _ClaimMessagesScreenState extends State<ClaimMessagesScreen> {
+class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
+    with WidgetsBindingObserver {
   late final MessagesRepository _repo;
   String _userId = '';
-  List<ClaimMessage> _messages = [];
-  String? _cursor;
-  String? _error;
+  _View _view = const _Loading();
+  Future<void>? _inFlight;
   String? _olderError;
-  bool _loading = true;
   bool _loadingOlder = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // While loading there is already a request on its way.
+    if (state == AppLifecycleState.resumed && _view is! _Loading) _refresh();
   }
 
   Future<void> _start() async {
     _userId = await AuthService().getUserId();
     if (!mounted) return;
     _repo = widget.repository ?? createMessagesRepository(_userId);
-    await _loadLatest();
+    await _refresh();
   }
 
-  Future<void> _loadLatest() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  void _reload() {
+    setState(() => _view = const _Loading());
+    _refresh();
+  }
+
+  /// Fetches the newest page. Callers share the request already in flight.
+  Future<void> _refresh() =>
+      _inFlight ??= _fetchLatest().whenComplete(() => _inFlight = null);
+
+  Future<void> _fetchLatest() async {
     final result = await _repo.fetch(widget.claimId);
     if (!mounted) return;
-    setState(() {
-      _loading = false;
-      final page = result.data;
-      if (!result.success || page == null) {
-        _error = result.error ?? 'Could not load messages.';
-        return;
+    if (result.needsLogin) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+      return;
+    }
+    final view = _view;
+    final page = result.data;
+    if (!result.success || page == null) {
+      // A failed refresh must not hide what is already on screen.
+      if (view is _Data) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(_connectionError)));
+      } else {
+        setState(() => _view = const _Failed());
       }
-      _messages = mergeMessages(_messages, page.messages);
-      _cursor = page.nextCursor;
+      return;
+    }
+    setState(() {
+      // On a refresh the older-pages cursor stays where the user left it.
+      _view = view is _Data
+          ? _Data(mergeMessages(view.messages, page.messages), view.cursor)
+          : page.messages.isEmpty
+              ? const _Empty()
+              : _Data(mergeMessages([], page.messages), page.nextCursor);
     });
   }
 
   Future<void> _loadOlder() async {
-    final cursor = _cursor;
-    if (cursor == null || _loadingOlder) return;
+    final view = _view;
+    if (view is! _Data || view.cursor == null || _loadingOlder) return;
     setState(() {
       _loadingOlder = true;
       _olderError = null;
     });
-    final result = await _repo.fetch(widget.claimId, cursor: cursor);
+    final result = await _repo.fetch(widget.claimId, cursor: view.cursor);
     if (!mounted) return;
     setState(() {
       _loadingOlder = false;
       final page = result.data;
+      // Read again: a refresh may have added messages meanwhile.
+      final current = _view as _Data;
       if (!result.success || page == null) {
         _olderError = result.error ?? 'Could not load earlier messages.';
         return;
       }
-      _messages = mergeMessages(_messages, page.messages);
-      _cursor = page.nextCursor;
+      _view = _Data(
+          mergeMessages(current.messages, page.messages), page.nextCursor);
     });
   }
 
   Future<void> _retry(ClaimMessage message) async {
-    void put(ClaimMessage m) =>
-        setState(() => _messages = mergeMessages(_messages, [m]));
+    void put(ClaimMessage m) {
+      final view = _view as _Data;
+      setState(() =>
+          _view = _Data(mergeMessages(view.messages, [m]), view.cursor));
+    }
 
     put(message.copyWith(status: MessageStatus.sending));
     final result = await _repo.retry(widget.claimId, message);
@@ -147,35 +217,54 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen> {
   }
 
   Widget _body() {
-    if (_loading) {
+    final view = _view;
+    if (view is _Loading) {
       return const Center(
           child: CircularProgressIndicator(color: ClaimsTheme.navy));
     }
-    if (_error != null) {
-      return Center(child: _loadError(_error!, _loadLatest));
-    }
-    if (_messages.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'No messages yet. Replies from ARTS will show up here.',
+    return RefreshIndicator(
+      color: ClaimsTheme.navy,
+      onRefresh: _refresh,
+      child: switch (view) {
+        _Data() => _list(view),
+        _Failed() => _centered(_loadError(_connectionError, _reload)),
+        _ => _centered(const Text(
+            'No messages yet',
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontFamily: 'Inter', fontSize: 14, color: ClaimsTheme.ink),
+          )),
+      },
+    );
+  }
+
+  /// Centered, but still scrollable so it can be pulled to refresh.
+  Widget _centered(Widget child) {
+    return LayoutBuilder(
+      builder: (_, box) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Center(
+            child: Padding(padding: const EdgeInsets.all(24), child: child),
           ),
         ),
-      );
-    }
-    final count = _messages.length;
+      ),
+    );
+  }
+
+  Widget _list(_Data view) {
+    final count = view.messages.length;
     // Reversed: opens at the newest message, and older pages are appended at
-    // the far end, so the scroll position does not move.
+    // the far end, so the scroll position does not move. Pull to refresh is
+    // therefore at the oldest end of a long conversation.
     return ListView.builder(
       reverse: true,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      itemCount: count + (_cursor == null ? 0 : 1),
+      itemCount: count + (view.cursor == null ? 0 : 1),
       itemBuilder: (_, i) {
-        if (i < count) return _bubble(_messages[count - 1 - i]);
+        if (i < count) return _bubble(view.messages[count - 1 - i]);
         return _olderLoader();
       },
     );
