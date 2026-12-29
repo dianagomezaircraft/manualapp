@@ -3,8 +3,7 @@ import 'screens/home_hub_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'services/auth_service.dart';
-import 'services/push_navigation.dart';
-import 'services/push_source.dart';
+import 'services/push_notifications_service.dart';
 import 'package:app_links/app_links.dart';
 
 import 'dart:async';
@@ -37,10 +36,7 @@ class _ARTSClaimsAppState extends State<ARTSClaimsApp> {
     } else {
       debugPrint('🌐 Running on Web - Deep links disabled');
     }
-    listenForPushTaps((data, {required appStarted}) {
-      PushNavigator.instance.open(data,
-          navigator: appStarted ? null : navigatorKey.currentState);
-    });
+    PushNotificationsService.instance.start(navigatorKey);
   }
 
   final _appLinks = AppLinks();

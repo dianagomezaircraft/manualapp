@@ -1,6 +1,6 @@
 # C2-E6a.3 — Abrir la conversación al tocar un aviso
 
-**Estado:** la llegada del aviso está **simulada** (`lib/services/push_source.dart`).
+**Estado:** la llegada del aviso está **simulada** (`lib/services/push_notifications_service.dart`).
 La app todavía no tiene Firebase y el formato del aviso (`claimId`) no está
 confirmado. La tarea no está terminada.
 
@@ -22,9 +22,9 @@ todos. Hacerlo en una ventana acordada y volver a encenderlo.
 | 2 | Sin sesión | Cerrar sesión, correr con el comando, iniciar sesión. | Tras el login abre la conversación. | ☐ | ☐ |
 | 3 | Biometría activada | Activar Biometric Unlock, correr con el comando. | Pide biometría y luego abre la conversación. | ☐ | ☐ |
 | 4 | Cancelar | Caso 2, cerrar la app en el login, abrirla sin el comando e iniciar sesión. | Entra a Home, sin conversación. | ☐ | ☐ |
-| 5 | Claim de otra aerolínea | Comando con el id de otro usuario. | Home y "We couldn't open that conversation", sin datos del claim. | ☐ | ☐ |
+| 5 | Claim de otra aerolínea | Comando con el id de otro usuario. | Lista de claims y "We could not open that claim", sin datos de ese claim. | ☐ | ☐ |
 | 6 | Claim inexistente | Comando con `FAKE_PUSH_CLAIM=abc`. | Igual que el caso 5. | ☐ | ☐ |
-| 7 | Módulo apagado | Apagar el módulo y correr con el comando. | Igual que el caso 5. | ☐ | ☐ |
+| 7 | Módulo apagado | Apagar el módulo y correr con el comando. | Home y "We could not open that claim". | ☐ | ☐ |
 
 ## Resultados del 2026-12-28
 
@@ -46,5 +46,5 @@ Necesita Firebase en la app, el registro del teléfono (C2-E6a.1) y el envío
 |---|------|----------|--------|---------|
 | 8 | App cerrada, tocar el aviso | Abre la conversación de ese claim. | ☐ | ☐ |
 | 9 | App en segundo plano, tocar el aviso | Igual, una sola vez. | ☐ | ☐ |
-| 10 | App abierta | Por decidir: hoy no se muestran avisos en primer plano. | ☐ | ☐ |
+| 10 | App abierta | Aviso dentro de la app con "Claim <número>" y "You have a reply"; al tocarlo abre el claim. | ☐ | ☐ |
 | 11 | Repetir 2, 5 y 7 tocando el aviso, también en segundo plano | Igual que arriba. | ☐ | ☐ |
