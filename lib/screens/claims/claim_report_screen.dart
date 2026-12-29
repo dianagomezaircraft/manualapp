@@ -405,7 +405,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   List<Widget> _bodyWithNote() {
     _outsideNote = null;
     // Key by step so each step gets fresh text fields; otherwise Flutter
-    // reuses the previous step's field state and shows stale text.
+    // reuses the previous step's field state and shows stale text (KAN-22 BUG-01).
     final card = WhiteCard(
       child: KeyedSubtree(key: ValueKey(_step), child: _stepBody()),
     );
