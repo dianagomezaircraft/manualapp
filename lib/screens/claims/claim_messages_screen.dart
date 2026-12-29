@@ -3,12 +3,15 @@ import 'package:intl/intl.dart';
 
 import '../../models/claim_message.dart';
 import '../../services/auth_service.dart';
+import '../../services/claim_reads.dart';
+import '../../services/claims_service.dart';
 import '../../services/message_outbox.dart';
 import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
 import '../login_screen.dart';
+import 'claims_list_screen.dart';
 
 // TODO ARTS: final wording of the connection error is pending.
 const _connectionError = 'Connection error. Please try again.';
@@ -70,6 +73,7 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
   _View _view = const _Loading();
   Future<void>? _inFlight;
   String? _olderError;
+  String? _markedUpTo;
   bool _loadingOlder = false;
 
   @override
@@ -155,6 +159,30 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
               ? const _Empty()
               : _Data(mergeMessages([], page.messages), page.nextCursor);
     });
+    _markRead();
+  }
+
+  /// Tells the server the replies on screen were seen. A failure says nothing:
+  /// it is tried again the next time the conversation opens.
+  Future<void> _markRead() async {
+    final view = _view;
+    if (view is! _Data || countUnread(view.messages) == 0) return;
+    final last = view.messages.lastWhere((m) => m.fromAgent).id;
+    if (last == _markedUpTo) return;
+    _markedUpTo = last;
+    final error =
+        await ClaimReads.instance.mark(_repo, widget.claimId, last);
+    // Not the user's claim, or deleted: leave for My claims without a message.
+    if (error != MarkReadError.forbidden ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const ClaimsListScreen()),
+      (route) => route.isFirst,
+    );
   }
 
   Future<void> _loadOlder() async {

@@ -34,6 +34,9 @@ class ClaimMessage {
     required this.text,
     required this.sentAt,
     this.status = MessageStatus.sent,
+    this.fromAgent = false,
+    this.readAt,
+    this.tracksRead = true,
   });
 
   /// Fields of the Swagger `ClaimMessage` schema. Throws on a missing or
@@ -53,6 +56,10 @@ class ClaimMessage {
       authorName: mine ? 'You' : 'ARTS',
       text: json['body'] as String,
       sentAt: DateTime.parse(json['createdAt'] as String),
+      fromAgent: json['direction'] == 'inbound',
+      // PROPOSED: `readAt` is not in the Swagger yet.
+      readAt: DateTime.tryParse(json['readAt']?.toString() ?? ''),
+      tracksRead: json.containsKey('readAt'),
     );
   }
 
@@ -66,6 +73,16 @@ class ClaimMessage {
   final DateTime sentAt;
   final MessageStatus status;
 
+  /// A reply from ARTS (`direction: inbound`).
+  final bool fromAgent;
+
+  /// PROPOSED: null = not read yet.
+  final DateTime? readAt;
+
+  /// False when the server sends no `readAt` at all: nothing can be told apart
+  /// as unread, so the app does not try to mark anything.
+  final bool tracksRead;
+
   ClaimMessage copyWith({MessageStatus? status}) => ClaimMessage(
         id: id,
         authorId: authorId,
@@ -73,8 +90,23 @@ class ClaimMessage {
         text: text,
         sentAt: sentAt,
         status: status ?? this.status,
+        fromAgent: fromAgent,
+        readAt: readAt,
+        tracksRead: tracksRead,
       );
 }
+
+/// Agent replies not read yet. Own messages never count.
+int countUnread(List<ClaimMessage> messages) => messages
+    .where((m) => m.fromAgent && m.tracksRead && m.readAt == null)
+    .length;
+
+/// Text of the unread badge; null = no badge.
+String? formatUnreadBadge(int n) => n <= 0
+    ? null
+    : n > 99
+        ? '99+'
+        : '$n';
 
 /// Oldest first (ties by id), one entry per id. [incoming] wins over [current].
 List<ClaimMessage> mergeMessages(

@@ -1,3 +1,4 @@
+import '../models/claim.dart';
 import '../models/claim_message.dart';
 import 'claims_service.dart';
 
@@ -14,6 +15,9 @@ class MessagePage {
 abstract class MessagesRepository {
   /// Newest page when [cursor] is null.
   Future<ClaimsResult<MessagePage>> fetch(String claimId, {String? cursor});
+
+  /// Marks the agent replies up to [upToMessageId] as read. Null = done.
+  Future<MarkReadError?> markRepliesRead(String claimId, String upToMessageId);
 
   /// False hides the composer.
   bool get canSend;
@@ -67,6 +71,11 @@ class ApiMessagesRepository implements MessagesRepository {
     }
   }
 
+  @override
+  Future<MarkReadError?> markRepliesRead(
+          String claimId, String upToMessageId) =>
+      ClaimsService.instance.markRepliesRead(claimId, upToMessageId);
+
   /// TODO pendiente C2-E3.1: the API has no way to send yet.
   @override
   bool get canSend => false;
@@ -105,6 +114,24 @@ class FakeMessagesRepository implements MessagesRepository {
     await Future<void>.delayed(delay);
     final end = cursor == null ? _messages.length : int.parse(cursor);
     final start = end > pageSize ? end - pageSize : 0;
+    // With FAKE_UNREAD, the two newest agent replies start as unread.
+    if (const int.fromEnvironment('FAKE_UNREAD') > 0 &&
+        !Claim.fakeRead.contains(claimId)) {
+      var left = 2;
+      for (var i = _messages.length - 1; i >= 0 && left > 0; i--) {
+        final m = _messages[i];
+        if (!m.fromAgent) continue;
+        _messages[i] = ClaimMessage(
+          id: m.id,
+          authorId: m.authorId,
+          authorName: m.authorName,
+          text: m.text,
+          sentAt: m.sentAt,
+          fromAgent: true,
+        );
+        left--;
+      }
+    }
     return ClaimsResult(
       success: true,
       data: MessagePage(
@@ -112,6 +139,14 @@ class FakeMessagesRepository implements MessagesRepository {
         nextCursor: start == 0 ? null : '$start',
       ),
     );
+  }
+
+  @override
+  Future<MarkReadError?> markRepliesRead(
+      String claimId, String upToMessageId) async {
+    await Future<void>.delayed(delay);
+    Claim.fakeRead.add(claimId);
+    return null;
   }
 
   @override
@@ -144,6 +179,9 @@ class FakeMessagesRepository implements MessagesRepository {
         text: text,
         sentAt: at,
         status: status,
+        fromAgent: !mine,
+        // Read already, unless FAKE_UNREAD says otherwise (see fetch).
+        readAt: mine ? null : at,
       );
     }
 

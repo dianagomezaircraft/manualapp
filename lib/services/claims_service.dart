@@ -30,6 +30,10 @@ class ClaimsResult<T> {
   });
 }
 
+/// Why replies could not be marked as read. [network] covers every failure
+/// worth trying again later.
+enum MarkReadError { forbidden, network }
+
 class ClaimsService {
   ClaimsService._();
   static final ClaimsService instance = ClaimsService._();
@@ -313,6 +317,27 @@ class ClaimsService {
       error: ok ? null : result.error ?? 'Could not load messages.',
       needsLogin: result.needsLogin,
     );
+  }
+
+  /// PROPOSED: this endpoint is not in the Swagger yet. Marks the agent replies
+  /// up to [upToMessageId] as read; idempotent. Null = done. Never throws.
+  Future<MarkReadError?> markRepliesRead(
+      String claimId, String upToMessageId) async {
+    final result = await _request(() async {
+      final token = await _requireToken();
+      return http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/claims/'
+                '${Uri.encodeComponent(claimId)}/messages/read'),
+            headers: _headers(token),
+            body: jsonEncode({'upToMessageId': upToMessageId}),
+          )
+          .timeout(const Duration(seconds: 20));
+    }, ok: const {200, 204});
+    if (result.success) return null;
+    return result.statusCode == 403 || result.statusCode == 404
+        ? MarkReadError.forbidden
+        : MarkReadError.network;
   }
 
   Future<ClaimsResult<Claim>> getClaim(String id) async {
@@ -874,8 +899,8 @@ class ClaimsService {
         error: _errorMessage(decoded) ??
             'Could not complete the request (${response.statusCode}).',
         needsLogin: response.statusCode == 401,
-        fieldErrors: _fieldErrors(decoded),
         statusCode: response.statusCode,
+        fieldErrors: _fieldErrors(decoded),
       );
     } on _AuthRequired {
       return const ClaimsResult(

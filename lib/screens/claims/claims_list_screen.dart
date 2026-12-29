@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 
 import '../../models/claim.dart';
 import '../../screens/login_screen.dart';
+import '../../models/claim_message.dart';
+import '../../services/claim_reads.dart';
 import '../../services/claims_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
@@ -40,14 +42,20 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
   int get _openCount =>
       _all.where((c) => c.status == ClaimStatus.open).length;
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet] keeps the rows on screen while reloading, and if that fails.
+  Future<void> _load({bool quiet = false}) async {
+    final keep = quiet && _all.isNotEmpty;
+    if (!keep) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    final checkpoint = ClaimReads.instance.checkpoint();
     final result = await ClaimsService.instance.list();
     if (!mounted) return;
     if (!result.success) {
+      if (keep && !result.needsLogin) return;
       setState(() {
         _loading = false;
         _error = result.error;
@@ -55,7 +63,9 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
       if (result.needsLogin) _goLogin();
       return;
     }
+    ClaimReads.instance.refreshed(result.data ?? [], checkpoint);
     setState(() {
+      _error = null;
       _all = result.data ?? [];
       _loading = false;
     });
@@ -178,7 +188,7 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                               builder: (_) => ClaimDetailScreen(claimId: c.id),
                             ),
                           );
-                          if (mounted) _load();
+                          if (mounted) _load(quiet: true);
                         },
                       )),
               ],
@@ -316,6 +326,7 @@ class _ClaimRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                _UnreadBadge(claim),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -340,6 +351,35 @@ class _ClaimRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Replies not read yet, only when there are some.
+class _UnreadBadge extends StatelessWidget {
+  const _UnreadBadge(this.claim);
+  final Claim claim;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ClaimReads.instance,
+      builder: (context, child) {
+        final count = ClaimReads.instance.unread(claim);
+        final text = formatUnreadBadge(count);
+        if (text == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Semantics(
+            label: '$count unread ${count == 1 ? 'reply' : 'replies'}',
+            excludeSemantics: true,
+            child: Badge(
+              backgroundColor: ClaimsTheme.error,
+              label: Text(text),
+            ),
+          ),
+        );
+      },
     );
   }
 }

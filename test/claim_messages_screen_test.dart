@@ -48,6 +48,10 @@ class StubRepo implements MessagesRepository {
   }
 
   @override
+  Future<MarkReadError?> markRepliesRead(String claimId, String upTo) async =>
+      null;
+
+  @override
   Future<ClaimsResult<ClaimMessage>> send(
       String claimId, ClaimMessage message) {
     retried.add(message.id);

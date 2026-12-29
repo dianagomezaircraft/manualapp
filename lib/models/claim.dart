@@ -330,13 +330,24 @@ class Claim {
     this.fields = const {},
     this.attachments = const [],
     this.events = const [],
-    this.unreadMessages = 0,
+    this.unreadCount = 0,
   });
 
-  /// New replies not read yet.
-  /// TODO pending backend: the API has no such field, so nothing is read from
-  /// the JSON. `--dart-define=FAKE_UNREAD=3` simulates it.
-  final int unreadMessages;
+  /// Agent replies not read yet, counted by the server for this user.
+  /// PROPOSED: `unreadCount` is not in the Swagger yet; 0 when missing.
+  /// `--dart-define=FAKE_UNREAD=3` simulates it.
+  final int unreadCount;
+
+  /// Claims read in the simulated conversation (only with FAKE_UNREAD).
+  static final fakeRead = <String>{};
+
+  static int _unreadFrom(Map<String, dynamic> json) {
+    final value = json['unreadCount'];
+    if (value is int) return value < 0 ? 0 : value;
+    return fakeRead.contains(json['id'])
+        ? 0
+        : const int.fromEnvironment('FAKE_UNREAD');
+  }
 
   factory Claim.fromJson(Map<String, dynamic> json) {
     final formRaw = json['form'];
@@ -403,7 +414,7 @@ class Claim {
           .map((e) => ClaimAttachment.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       events: events,
-      unreadMessages: const int.fromEnvironment('FAKE_UNREAD'),
+      unreadCount: _unreadFrom(json),
     );
   }
 }

@@ -19,7 +19,7 @@ Claim claim({int unread = 0}) => Claim(
       type: ClaimType.incident,
       status: ClaimStatus.open,
       reportedAt: DateTime(2026, 11, 1),
-      unreadMessages: unread,
+      unreadCount: unread,
     );
 
 FakeMessagesRepository repo() => FakeMessagesRepository(

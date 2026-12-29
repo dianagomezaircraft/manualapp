@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/claim.dart';
+import '../../models/claim_message.dart';
 import '../../services/auth_service.dart';
+import '../../services/claim_reads.dart';
 import '../../services/claims_service.dart';
 import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
@@ -95,6 +97,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen>
     if (cached != null) {
       _claim = cached;
     }
+    final checkpoint = ClaimReads.instance.checkpoint();
     final result = await (widget.loadClaim ?? ClaimsService.instance.getClaim)(
         widget.claimId);
     if (!mounted) return;
@@ -106,7 +109,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen>
       return;
     }
     final claim = result.data!;
-    if (!mounted) return;
+    ClaimReads.instance.refreshed([claim], checkpoint);
     setState(() {
       _claim = claim;
       _loading = false;
@@ -581,13 +584,14 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen>
   }
 
   Widget _conversationButton(Claim claim) {
+    final unread = ClaimReads.instance.unread(claim);
     return Badge(
-      isLabelVisible: claim.unreadMessages > 0,
+      isLabelVisible: unread > 0,
       backgroundColor: ClaimsTheme.error,
       offset: const Offset(-12, -4),
       label: Semantics(
         label: 'New messages',
-        child: Text('${claim.unreadMessages}'),
+        child: Text(formatUnreadBadge(unread) ?? ''),
       ),
       child: SizedBox(
         width: double.infinity,
