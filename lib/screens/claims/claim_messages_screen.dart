@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../services/message_outbox.dart';
 import '../../services/messages_repository.dart';
 import '../../services/notification_permission_service.dart';
+import '../../services/push_registration_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
@@ -84,10 +85,13 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     WidgetsBinding.instance.addObserver(this);
     _outbox.addListener(_onOutbox);
     _start();
-    // TODO pendiente C2-E6a.1: pass onGranted to register the phone.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        askForNotificationsOnce(context, service: widget.notifications);
+        askForNotificationsOnce(
+          context,
+          service: widget.notifications,
+          onGranted: PushRegistrationService.instance.sync,
+        );
       }
     });
   }

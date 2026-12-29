@@ -6,6 +6,7 @@ import '../models/airline.dart';
 import '../services/auth_service.dart';
 import '../services/airline_service.dart';
 import '../services/chapters_service.dart';
+import '../services/push_registration_service.dart';
 import '../widgets/app_bottom_navigation.dart';
 import '../widgets/notification_permission.dart';
 import 'login_screen.dart';
@@ -165,7 +166,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             });
                           },
                         ),
-                        const NotificationSettingsTile(),
+                        NotificationSettingsTile(
+                          onGranted: PushRegistrationService.instance.sync,
+                        ),
                       ],
                     ),
                   ),

@@ -9,7 +9,7 @@ bool _asking = false;
 /// permission. Call it when a conversation opens, after the first frame:
 /// it only shows something the first time.
 ///
-/// [onGranted] is where the phone gets registered (C2-E6a.1).
+/// [onGranted] is where the user starts receiving notifications (C2-E6a.1).
 Future<void> askForNotificationsOnce(
   BuildContext context, {
   NotificationPermissionService? service,

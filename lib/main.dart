@@ -3,6 +3,7 @@ import 'screens/home_hub_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'services/auth_service.dart';
+import 'services/push_registration_service.dart';
 import 'package:app_links/app_links.dart';
 
 import 'dart:async';
@@ -29,6 +30,7 @@ class _ARTSClaimsAppState extends State<ARTSClaimsApp> {
   @override
   void initState() {
     super.initState();
+    PushRegistrationService.instance.start();
     //Solo inicializar deep links si NO es web
     if (!kIsWeb) {
       _initDeepLinks();
@@ -133,6 +135,7 @@ class _SplashScreenState extends State<SplashScreen> {
           MaterialPageRoute(builder: (context) => const LoginScreen()),
         );
       } else {
+        unawaited(PushRegistrationService.instance.sessionStarted());
         final userName = await _authService.getUserName();
         Navigator.pushReplacement(
           context,

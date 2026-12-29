@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import 'push_registration_service.dart';
 
 class AuthService {
   // Login
@@ -59,6 +61,8 @@ class AuthService {
         if (user is Map) {
           await _saveUserData(Map<String, dynamic>.from(user));
         }
+
+        unawaited(PushRegistrationService.instance.sessionStarted());
 
         return {
           'success': true,
@@ -150,7 +154,10 @@ class AuthService {
 
   // Logout. Biometric sessions keep the refresh token locally, so the
   // server session stays valid until the user signs out for real.
+  //
+  // The phone stops receiving notifications in both cases.
   Future<void> logout() async {
+    await PushRegistrationService.instance.sessionEnded();
     final prefs = await SharedPreferences.getInstance();
     final biometricEnabled = prefs.getBool('biometric_enabled') ?? false;
     if (!biometricEnabled) {
@@ -224,6 +231,7 @@ class AuthService {
           await _saveUserData(Map<String, dynamic>.from(data['user'] as Map));
         }
 
+        unawaited(PushRegistrationService.instance.sessionStarted());
         return {'success': true};
       } else {
         await prefs.remove('refreshToken');
