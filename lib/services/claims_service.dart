@@ -30,10 +30,6 @@ class ClaimsResult<T> {
   });
 }
 
-/// Why replies could not be marked as read. [network] covers every failure
-/// worth trying again later.
-enum MarkReadError { forbidden, network }
-
 class ClaimsService {
   ClaimsService._();
   static final ClaimsService instance = ClaimsService._();
@@ -297,47 +293,31 @@ class ClaimsService {
     return types;
   }
 
-  /// Raw entries of GET /claims/{id}/messages (read only).
+  /// Body of GET /claims/{id}/messages (read only): `data` (newest first),
+  /// `hasMore` and `nextCursor`. [before] is the `nextCursor` of the page above.
   ///
-  /// The response is `{success, data: [...], count}` (seen on 2026-12-28; not in
-  /// the Swagger). The entries follow its `ClaimMessage` schema, still unverified.
-  Future<ClaimsResult<List<dynamic>>> messages(String claimId) async {
+  /// The server marks the conversation as read for this user when it answers.
+  Future<ClaimsResult<Map<String, dynamic>>> messages(String claimId,
+      {String? before}) async {
     final result = await _request(() async {
       final token = await _requireToken();
       return http.get(
-        Uri.parse('${ApiConfig.baseUrl}/claims/$claimId/messages'),
+        Uri.parse('${ApiConfig.baseUrl}/claims/$claimId/messages').replace(
+            queryParameters: {
+              'limit': '20',
+              if (before != null) 'before': before,
+            }),
         headers: _headers(token),
       );
     });
-    final data = result.data?['data'];
-    final ok = result.success && data is List;
+    final ok = result.success && result.data?['data'] is List;
     return ClaimsResult(
       success: ok,
-      data: ok ? data : null,
+      data: ok ? result.data : null,
       error: ok ? null : result.error ?? 'Could not load messages.',
       needsLogin: result.needsLogin,
+      statusCode: result.statusCode,
     );
-  }
-
-  /// PROPOSED: this endpoint is not in the Swagger yet. Marks the agent replies
-  /// up to [upToMessageId] as read; idempotent. Null = done. Never throws.
-  Future<MarkReadError?> markRepliesRead(
-      String claimId, String upToMessageId) async {
-    final result = await _request(() async {
-      final token = await _requireToken();
-      return http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/claims/'
-                '${Uri.encodeComponent(claimId)}/messages/read'),
-            headers: _headers(token),
-            body: jsonEncode({'upToMessageId': upToMessageId}),
-          )
-          .timeout(const Duration(seconds: 20));
-    }, ok: const {200, 204});
-    if (result.success) return null;
-    return result.statusCode == 403 || result.statusCode == 404
-        ? MarkReadError.forbidden
-        : MarkReadError.network;
   }
 
   Future<ClaimsResult<Claim>> getClaim(String id) async {

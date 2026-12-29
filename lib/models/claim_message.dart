@@ -42,8 +42,7 @@ class ClaimMessage {
   /// Fields of the Swagger `ClaimMessage` schema. Throws on a missing or
   /// invalid id, body or createdAt.
   ///
-  /// TODO confirm with backend: `outbound` is not documented; it is treated as
-  /// the airline's side.
+  /// `inbound` is an ARTS reply; `outbound`, an email from the airline.
   factory ClaimMessage.fromJson(
     Map<String, dynamic> json, {
     required String currentUserId,

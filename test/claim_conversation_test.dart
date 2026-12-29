@@ -25,6 +25,18 @@ Claim claim({int unread = 0}) => Claim(
 FakeMessagesRepository repo() => FakeMessagesRepository(
     currentUserId: 'u1', scenario: 'empty', delay: Duration.zero);
 
+class CountingRepo extends FakeMessagesRepository {
+  CountingRepo()
+      : super(currentUserId: 'u1', scenario: 'empty', delay: Duration.zero);
+  int fetches = 0;
+
+  @override
+  Future<ClaimsResult<MessagePage>> fetch(String claimId, {String? cursor}) {
+    fetches++;
+    return super.fetch(claimId, cursor: cursor);
+  }
+}
+
 Widget detail({
   required bool Function() enabled,
   int Function()? unread,
@@ -174,6 +186,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ClaimMessagesScreen), findsNothing);
     expect(find.text('previous screen'), findsOneWidget);
+  });
+
+  // Through the real GET /claims/{id}, with a fake server.
+  for (final count in [0, 1, 7]) {
+    testWidgets('unreadMessages $count, then 0 after pulling to refresh',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'accessToken': 't'});
+      var unread = count;
+      await http.runWithClient(() async {
+        await tester.pumpWidget(MaterialApp(
+          home: ClaimDetailScreen(
+              claimId: 'claim-7', moduleEnabled: () async => true),
+        ));
+        await tester.pumpAndSettle();
+        expect(button, findsOneWidget);
+        final badge = find.bySemanticsLabel(RegExp('New messages'));
+        final semantics = tester.ensureSemantics();
+        await tester.pump();
+        expect(badge, count == 0 ? findsNothing : findsOneWidget);
+        if (count > 0) expect(find.text('$count'), findsOneWidget);
+
+        unread = 0;
+        await tester.fling(
+            find.text('Claim detail'), const Offset(0, 400), 1000);
+        await tester.pumpAndSettle();
+        expect(badge, findsNothing);
+        if (count > 0) expect(find.text('$count'), findsNothing);
+        semantics.dispose();
+      },
+          () => MockClient((request) async => http.Response(
+              request.url.path.endsWith('/claims/claim-7')
+                  ? '{"data":{"id":"claim-7","number":"ARTS-000007",'
+                      '"unreadMessages":$unread}}'
+                  : '{}',
+              200)));
+    });
+  }
+
+  testWidgets('a covered conversation is not fetched when the app comes back',
+      (tester) async {
+    final messages = CountingRepo();
+    await tester.pumpWidget(MaterialApp(
+      home: ClaimMessagesScreen(
+          claimId: 'claim-42',
+          claimNumber: 'ARTS-000042',
+          repository: messages),
+    ));
+    await tester.pumpAndSettle();
+    resume(tester);
+    await tester.pumpAndSettle();
+    expect(messages.fetches, 2); // On screen: refreshes.
+
+    tester.state<NavigatorState>(find.byType(Navigator)).push(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('other'))));
+    await tester.pumpAndSettle();
+    resume(tester);
+    await tester.pumpAndSettle();
+    expect(messages.fetches, 2); // Covered: it would mark unseen replies read.
   });
 
   test('module state: last server answer, off if there was none', () async {

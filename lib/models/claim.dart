@@ -333,20 +333,14 @@ class Claim {
     this.unreadCount = 0,
   });
 
-  /// Agent replies not read yet, counted by the server for this user.
-  /// PROPOSED: `unreadCount` is not in the Swagger yet; 0 when missing.
-  /// `--dart-define=FAKE_UNREAD=3` simulates it.
+  /// Messages this user has not read and did not write, counted by the server
+  /// (`unreadMessages` of GET /claims/{id}); 0 when missing.
+  /// The Swagger does not say the list sends it, only the detail.
   final int unreadCount;
 
-  /// Claims read in the simulated conversation (only with FAKE_UNREAD).
-  static final fakeRead = <String>{};
-
   static int _unreadFrom(Map<String, dynamic> json) {
-    final value = json['unreadCount'];
-    if (value is int) return value < 0 ? 0 : value;
-    return fakeRead.contains(json['id'])
-        ? 0
-        : const int.fromEnvironment('FAKE_UNREAD');
+    final value = json['unreadMessages'];
+    return value is int && value > 0 ? value : 0;
   }
 
   factory Claim.fromJson(Map<String, dynamic> json) {

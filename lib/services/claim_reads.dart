@@ -2,11 +2,10 @@ import 'package:flutter/foundation.dart';
 
 import '../models/claim.dart';
 import 'claims_service.dart';
-import 'messages_repository.dart';
 
 /// Shows a claim as read as soon as its conversation is opened, without waiting
-/// for the server. The server count rules again when the mark fails, or with
-/// data requested after the mark was confirmed.
+/// for the server. The server count rules again when loading it fails, or with
+/// data requested after the conversation arrived.
 class ClaimReads extends ChangeNotifier {
   ClaimReads._();
   static final instance = ClaimReads._();
@@ -18,18 +17,24 @@ class ClaimReads extends ChangeNotifier {
   int unread(Claim claim) =>
       _read.containsKey(claim.id) ? 0 : claim.unreadCount;
 
-  Future<MarkReadError?> mark(MessagesRepository repository, String claimId,
-      String upToMessageId) async {
+  /// [fetch] is the request for the conversation, which the server answers by
+  /// marking it as read.
+  Future<ClaimsResult<T>> track<T>(
+      String claimId, Future<ClaimsResult<T>> fetch) async {
+    final wasRead = _read.containsKey(claimId);
+    final before = _read[claimId];
     _read[claimId] = null;
     notifyListeners();
-    final error = await repository.markRepliesRead(claimId, upToMessageId);
-    if (error == null) {
+    final result = await fetch;
+    if (result.success) {
       _read[claimId] = ++_clock;
+    } else if (wasRead) {
+      _read[claimId] = before;
     } else {
       _read.remove(claimId);
     }
     notifyListeners();
-    return error;
+    return result;
   }
 
   /// Take it before asking the server for claims, then pass it to [refreshed].

@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import '../../models/claim_message.dart';
 import '../../services/auth_service.dart';
 import '../../services/claim_reads.dart';
-import '../../services/claims_service.dart';
 import '../../services/message_outbox.dart';
 import '../../services/messages_repository.dart';
 import '../../theme/claims_theme.dart';
@@ -73,7 +72,6 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
   _View _view = const _Loading();
   Future<void>? _inFlight;
   String? _olderError;
-  String? _markedUpTo;
   bool _loadingOlder = false;
 
   @override
@@ -95,8 +93,13 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // While loading there is already a request on its way.
-    if (state == AppLifecycleState.resumed && _view is! _Loading) _refresh();
+    // While loading there is already a request on its way. Fetching marks the
+    // messages as read, so a screen covered by another one must not do it.
+    if (state == AppLifecycleState.resumed &&
+        _view is! _Loading &&
+        (ModalRoute.of(context)?.isCurrent ?? false)) {
+      _refresh();
+    }
   }
 
   Future<void> _start() async {
@@ -135,10 +138,21 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
       _inFlight ??= _fetchLatest().whenComplete(() => _inFlight = null);
 
   Future<void> _fetchLatest() async {
-    final result = await _repo.fetch(widget.claimId);
+    final result = await ClaimReads.instance
+        .track(widget.claimId, _repo.fetch(widget.claimId));
     if (!mounted) return;
     if (result.needsLogin) {
       _goToLogin();
+      return;
+    }
+    // Not the user's claim, or deleted: leave for My claims without a message.
+    if ((result.statusCode == 403 || result.statusCode == 404) &&
+        (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const ClaimsListScreen()),
+        (route) => route.isFirst,
+      );
       return;
     }
     final view = _view;
@@ -151,38 +165,24 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
       }
       return;
     }
+    // More new messages than one page holds: keeping the old ones would leave a
+    // hole in the middle, so start again from the newest page. The older ones
+    // load again while scrolling.
+    final gap = view is _Data &&
+        page.nextCursor != null &&
+        !page.messages.any((m) => view.messages.any((o) => o.id == m.id));
     setState(() {
-      // On a refresh the older-pages cursor stays where the user left it.
-      _view = view is _Data
-          ? _Data(mergeMessages(view.messages, page.messages), view.cursor)
-          : page.messages.isEmpty
-              ? const _Empty()
-              : _Data(mergeMessages([], page.messages), page.nextCursor);
+      if (view is _Data && !gap) {
+        // On a refresh the older-pages cursor stays where the user left it.
+        _view =
+            _Data(mergeMessages(view.messages, page.messages), view.cursor);
+      } else {
+        _olderError = null;
+        _view = page.messages.isEmpty
+            ? const _Empty()
+            : _Data(mergeMessages([], page.messages), page.nextCursor);
+      }
     });
-    _markRead();
-  }
-
-  /// Tells the server the replies on screen were seen. A failure says nothing:
-  /// it is tried again the next time the conversation opens.
-  Future<void> _markRead() async {
-    final view = _view;
-    if (view is! _Data || countUnread(view.messages) == 0) return;
-    final last = view.messages.lastWhere((m) => m.fromAgent).id;
-    if (last == _markedUpTo) return;
-    _markedUpTo = last;
-    final error =
-        await ClaimReads.instance.mark(_repo, widget.claimId, last);
-    // Not the user's claim, or deleted: leave for My claims without a message.
-    if (error != MarkReadError.forbidden ||
-        !mounted ||
-        !(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return;
-    }
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const ClaimsListScreen()),
-      (route) => route.isFirst,
-    );
   }
 
   Future<void> _loadOlder() async {
@@ -194,13 +194,19 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     });
     final result = await _repo.fetch(widget.claimId, cursor: view.cursor);
     if (!mounted) return;
+    if (result.needsLogin) {
+      _goToLogin();
+      return;
+    }
     setState(() {
       _loadingOlder = false;
       final page = result.data;
-      // Read again: a refresh may have added messages meanwhile.
-      final current = _view as _Data;
+      // Read again: a refresh may have added messages meanwhile, or started
+      // over, and then this page no longer fits.
+      final current = _view;
+      if (current is! _Data || current.cursor != view.cursor) return;
       if (!result.success || page == null) {
-        _olderError = result.error ?? 'Could not load earlier messages.';
+        _olderError = _connectionError;
         return;
       }
       _view = _Data(

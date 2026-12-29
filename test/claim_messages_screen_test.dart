@@ -48,10 +48,6 @@ class StubRepo implements MessagesRepository {
   }
 
   @override
-  Future<MarkReadError?> markRepliesRead(String claimId, String upTo) async =>
-      null;
-
-  @override
   Future<ClaimsResult<ClaimMessage>> send(
       String claimId, ClaimMessage message) {
     retried.add(message.id);
@@ -245,7 +241,7 @@ void main() {
       t,
       StubRepo([
         ok(latest, next: 'p2'),
-        const ClaimsResult(success: false, error: 'boom'),
+        const ClaimsResult(success: false, error: 'Network error: boom'),
         ok(older),
       ]),
     );
@@ -253,7 +249,8 @@ void main() {
     expect(repo.cursors, [null]);
 
     final list = find.byType(Scrollable).last;
-    await t.scrollUntilVisible(find.text('boom'), 200, scrollable: list);
+    await t.scrollUntilVisible(find.text(connectionError), 200,
+        scrollable: list);
     await t.pumpAndSettle();
     expect(repo.cursors, [null, 'p2']); // no automatic retry
 
@@ -266,6 +263,47 @@ void main() {
     await t.scrollUntilVisible(find.text('message 1'), 200, scrollable: list);
     await t.pumpAndSettle();
     expect(repo.cursors, [null, 'p2', 'p2']); // end of history: no more calls
+  });
+
+  testWidgets('first load shows one page; scrolling up asks for the older one',
+      (t) async {
+    final pending = Completer<ClaimsResult<MessagePage>>();
+    final repo = StubRepo([
+      ok([for (var n = 40; n >= 21; n--) msg(n)], next: 'p2'),
+      pending.future,
+    ]);
+    await open(t, repo);
+    expect(repo.cursors, [null]); // the older page is not asked for yet
+    expect(find.text('message 40'), findsOneWidget);
+
+    final list = find.byType(Scrollable).last;
+    await t.drag(list, const Offset(0, 3000));
+    await t.pump();
+    await t.pump(); // the small indicator stays while the page is pending
+    expect(repo.cursors, [null, 'p2']);
+    expect(find.bySemanticsLabel('Loading earlier messages'), findsOneWidget);
+
+    pending.complete(ok([for (var n = 20; n >= 1; n--) msg(n)]));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('message 1'), 200, scrollable: list);
+    expect(find.bySemanticsLabel('Loading earlier messages'), findsNothing);
+    expect(repo.cursors, [null, 'p2']);
+  });
+
+  testWidgets('more than a page of new replies leaves no gap', (t) async {
+    final repo = await open(
+      t,
+      StubRepo([
+        ok([msg(1)]),
+        ok([msg(30)], next: 'c30'), // nothing in common with 1
+        ok([msg(29), msg(1)]),
+      ]),
+    );
+    await resume(t);
+    expect(repo.cursors, [null, null, 'c30']);
+    for (final n in [1, 29, 30]) {
+      expect(find.text('message $n'), findsOneWidget);
+    }
   });
 
   group('composer', () {

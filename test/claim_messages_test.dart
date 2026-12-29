@@ -97,20 +97,62 @@ void main() {
   group('API repository', () {
     setUp(() => SharedPreferences.setMockInitialValues({'accessToken': 't'}));
 
-    Future<(ClaimsResult<MessagePage>, List<String>)> fetch(
-        Object body, [int status = 200]) async {
+    Future<(ClaimsResult<MessagePage>, List<String>)> fetch(Object body,
+        {int status = 200, String? cursor}) async {
       final calls = <String>[];
       final result = await http.runWithClient(
-        () => ApiMessagesRepository(currentUserId: 'u1').fetch('c1'),
+        () => ApiMessagesRepository(currentUserId: 'u1')
+            .fetch('c1', cursor: cursor),
         () => MockClient((r) async {
-          calls.add('${r.method} ${r.url.path}');
+          calls.add('${r.method} ${r.url.path}?${r.url.query}');
           return http.Response(jsonEncode(body), status);
         }),
       );
       return (result, calls);
     }
 
-    test('only reads, and returns everything as one page', () async {
+    Map<String, dynamic> entry(String id, int day) => {
+          'id': id,
+          'direction': 'inbound',
+          'body': 'hello',
+          'createdAt': '2026-11-${day}T10:00:00Z',
+        };
+
+    test('asks for 20, then for the ones before the cursor', () async {
+      final body = {
+        'success': true,
+        'data': [entry('b', 21), entry('a', 20)], // newest first
+        'hasMore': true,
+        'nextCursor': 'cur1',
+      };
+      final (first, firstCalls) = await fetch(body);
+      expect(firstCalls, ['GET /api/claims/c1/messages?limit=20']);
+      expect(first.data!.nextCursor, 'cur1');
+      expect(ids(mergeMessages([], first.data!.messages)), ['a', 'b']);
+
+      final (_, olderCalls) = await fetch(body, cursor: 'cur1');
+      expect(olderCalls, ['GET /api/claims/c1/messages?limit=20&before=cur1']);
+    });
+
+    test('hasMore false ends the history, even with a cursor', () async {
+      final (result, _) = await fetch({
+        'success': true,
+        'data': [entry('a', 20)],
+        'hasMore': false,
+        'nextCursor': 'cur1',
+      });
+      expect(result.data!.nextCursor, isNull);
+    });
+
+    test('empty conversation', () async {
+      final (result, _) = await fetch(
+          {'success': true, 'data': [], 'hasMore': false, 'nextCursor': null});
+      expect(result.success, isTrue);
+      expect(result.data!.messages, isEmpty);
+      expect(result.data!.nextCursor, isNull);
+    });
+
+    test('only reads', () async {
       final (result, calls) = await fetch({
         'success': true,
         'data': [
@@ -122,7 +164,7 @@ void main() {
           }
         ],
       });
-      expect(calls, ['GET /api/claims/c1/messages']);
+      expect(calls, ['GET /api/claims/c1/messages?limit=20']);
       expect(result.data!.messages.single.text, 'hello');
       expect(result.data!.nextCursor, isNull);
     });
