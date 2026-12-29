@@ -132,15 +132,15 @@ class ClaimConfirmationScreen extends StatelessWidget {
                                     color: const Color(0xFFF3E4D4),
                                     borderRadius: BorderRadius.circular(14),
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(Icons.circle,
+                                      const Icon(Icons.circle,
                                           size: 8, color: ClaimsTheme.gold),
-                                      SizedBox(width: 6),
+                                      const SizedBox(width: 6),
                                       Text(
-                                        'Open',
-                                        style: TextStyle(
+                                        claim.status.p2Label,
+                                        style: const TextStyle(
                                           fontFamily: 'Inter',
                                           fontWeight: FontWeight.w700,
                                           color: Color(0xFF8A5A1E),

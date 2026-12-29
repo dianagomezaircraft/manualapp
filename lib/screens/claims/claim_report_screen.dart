@@ -24,6 +24,7 @@ class ClaimReportScreen extends StatefulWidget {
 class _ClaimReportScreenState extends State<ClaimReportScreen> {
   final _draft = ClaimDraft();
   final _auth = AuthService();
+  final _scroll = ScrollController();
   int _step = 1;
   bool _showErrors = false;
   bool _submitting = false;
@@ -50,6 +51,12 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     _prefill();
   }
 
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   Future<void> _prefill() async {
     final name = await _auth.getUserName();
     final email = await _auth.getUserEmail();
@@ -68,9 +75,11 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     });
   }
 
-  int get _total => 6;
+  /// Six steps of data plus the review.
+  int get _total => 7;
 
   String get _title {
+    if (_step == _total) return 'Review';
     switch (_step) {
       case 1:
         return 'You';
@@ -94,164 +103,146 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     }
   }
 
-  /// "N required field(s) are missing. Complete them to continue." (Propuesta 2)
-  String _missingMessage(int n) =>
-      '$n required field${n > 1 ? 's are' : ' is'} missing. Complete them to continue.';
-
   bool _validate() {
-    _bannerError = null;
+    _bannerError = _specialError();
+    if (_bannerError != null) return false;
+    final missing = _missingFields();
+    if (missing.isEmpty) return true;
+    final names = missing.join(', ');
+    _bannerError =
+        'Complete the required field${missing.length > 1 ? 's' : ''}: $names${names.endsWith('?') ? '' : '.'}';
+    return false;
+  }
+
+  /// Rules that are not just "this field is empty": injured people and extra
+  /// aircraft.
+  String? _specialError() {
+    final d = _draft;
+    switch ((widget.type, _step)) {
+      case (ClaimType.injuries, 3):
+        if (!d.hasInjured && !d.hasFatal) {
+          return 'Select whether there are injured people, fatalities or both.';
+        }
+        if ((d.hasInjured && d.injuredTotal == 0) ||
+            (d.hasFatal && d.fatalTotal == 0)) {
+          return 'Enter how many people were injured or fatal.';
+        }
+        if ((d.hasInjured &&
+                (d.injuredNationalities.isEmpty ||
+                    !d.injuredNationalities.every((x) => x.isComplete))) ||
+            (d.hasFatal &&
+                (d.fatalNationalities.isEmpty ||
+                    !d.fatalNationalities.every((x) => x.isComplete)))) {
+          return 'Choose a nationality for every row.';
+        }
+        if ((d.hasInjured && d.injuredNationalityTotal != d.injuredTotal) ||
+            (d.hasFatal && d.fatalNationalityTotal != d.fatalTotal)) {
+          return 'The nationalities must add up to the number of people entered.';
+        }
+        if (!d.affected.every((a) => a.isComplete)) {
+          return 'Complete the fields of every injured person.';
+        }
+      case (ClaimType.liability, 5):
+        if (d.extraAircraft.any((e) => !e.isEmpty && !e.isComplete)) {
+          return 'Complete or remove the additional aircraft.';
+        }
+      default:
+    }
+    return null;
+  }
+
+  /// Labels of the empty required fields of the current step, as shown in it.
+  List<String> _missingFields() {
+    final d = _draft;
+    bool blank(String v) => v.trim().isEmpty;
     switch (_step) {
       case 1:
-        final missing = [
-          _draft.fullName,
-          _draft.airline,
-          _draft.email,
-          _draft.phone,
-        ].where((v) => v.trim().isEmpty).length;
-        if (missing > 0) {
-          _bannerError = _missingMessage(missing);
-          return false;
-        }
-        return true;
+        return [
+          if (blank(d.fullName)) 'Full name',
+          if (blank(d.airline)) 'Airline',
+          if (blank(d.email)) 'Email',
+          if (blank(d.phone)) 'Phone',
+        ];
       case 2:
-        if (_draft.date == null ||
-            _draft.time.trim().isEmpty ||
-            _draft.location.trim().isEmpty) {
-          _bannerError = 'Date, time and location are required.';
-          return false;
-        }
-        return true;
+        return [
+          if (d.date == null) 'Date',
+          if (blank(d.time)) 'Time (local)',
+          if (blank(d.location)) 'Location',
+        ];
+    }
+    switch ((widget.type, _step)) {
+      case (ClaimType.majorLoss || ClaimType.incident, 3):
+        return [
+          if (widget.type == ClaimType.incident && blank(d.category))
+            'Category',
+          if (blank(d.registration)) 'Registration',
+          if (blank(d.aircraftType)) 'Aircraft type',
+        ];
+      case (ClaimType.majorLoss, 4):
+        return [if (blank(d.description)) 'Describe the damage'];
+      case (ClaimType.majorLoss, 5):
+        return [
+          if (d.thirdPartyInvolved == null) 'Is a third party involved?',
+          if (d.thirdPartyInvolved == true && blank(d.thirdPartyName))
+            'Third party name',
+          if (d.authoritiesNotified == null) 'Were the authorities notified?',
+        ];
+      case (ClaimType.incident, 4):
+        return [
+          if (blank(d.description)) 'What happened?',
+          if (d.damageOccurred == null) 'Was there damage?',
+          if (d.damageOccurred == true && blank(d.damageDescription))
+            'Describe the damage',
+        ];
+      case (ClaimType.incident, 5):
+        return [
+          if (d.injuriesOccurred == null) 'Were there people injured?',
+          if (d.injuriesOccurred == true && blank(d.injuriesText))
+            'Injured and fatalities (how many)?',
+          if (d.authoritiesNotified == null) 'Were the authorities notified?',
+        ];
+      case (ClaimType.injuries, 4):
+        return [
+          if (blank(d.description)) 'Describe the injuries',
+          if (d.medicalAttention == null) 'Did they receive medical attention?',
+          if (d.medicalAttention == true && blank(d.hospital))
+            'Hospital or medical centre',
+        ];
+      case (ClaimType.liability, 3):
+        return [if (blank(d.thirdPartyName)) 'Name'];
+      case (ClaimType.liability, 4):
+        return [
+          if (blank(d.claimDamage)) 'What damage did they suffer?',
+          if (d.writtenClaim == null) 'Did you receive a written claim?',
+          if (d.legalAction == null) 'Has legal action been taken?',
+        ];
+      case (ClaimType.injuries, 5):
+        return [
+          if (blank(d.registration)) 'Registration',
+          if (blank(d.aircraftType)) 'Aircraft type',
+          if (d.authoritiesNotified == null) 'Were the authorities notified?',
+        ];
+      case (ClaimType.liability, 5):
+        return [
+          if (d.authoritiesNotified == null) 'Were the authorities notified?',
+        ];
       default:
-        return _validateTypeStep();
+        return const [];
     }
   }
 
-  bool _validateTypeStep() {
-    switch (widget.type) {
-      case ClaimType.majorLoss:
-        if (_step == 3 &&
-            (_draft.registration.trim().isEmpty ||
-                _draft.aircraftType.isEmpty)) {
-          _bannerError = 'Complete the aircraft fields.';
-          return false;
-        }
-        if (_step == 4 && _draft.description.trim().isEmpty) {
-          _bannerError = 'Describe the damage.';
-          return false;
-        }
-        if (_step == 5 &&
-            (_draft.thirdPartyInvolved == null ||
-                _draft.authoritiesNotified == null ||
-                (_draft.thirdPartyInvolved == true &&
-                    _draft.thirdPartyName.trim().isEmpty))) {
-          _bannerError = 'Answer the third party questions.';
-          return false;
-        }
-        return true;
-      case ClaimType.incident:
-        if (_step == 3 &&
-            (_draft.category.isEmpty ||
-                _draft.registration.isEmpty ||
-                _draft.aircraftType.isEmpty)) {
-          _bannerError = 'Complete the aircraft fields.';
-          return false;
-        }
-        if (_step == 4) {
-          final missing = <String>[];
-          if (_draft.description.trim().isEmpty) missing.add('What happened');
-          if (_draft.damageOccurred == null) missing.add('Was there damage');
-          if (_draft.damageOccurred == true &&
-              _draft.damageDescription.trim().isEmpty) {
-            missing.add('Describe the damage');
-          }
-          if (missing.isNotEmpty) {
-            _bannerError = _missingMessage(missing.length);
-            return false;
-          }
-        }
-        if (_step == 5 &&
-            (_draft.injuriesOccurred == null ||
-                _draft.authoritiesNotified == null)) {
-          _bannerError = 'Answer the people and authorities questions.';
-          return false;
-        }
-        return true;
-      case ClaimType.injuries:
-        if (_step == 3) {
-          if (!_draft.hasInjured && !_draft.hasFatal) {
-            _bannerError =
-                'Select whether there are injured people, fatalities or both.';
-            return false;
-          }
-          if ((_draft.hasInjured && _draft.injuredTotal == 0) ||
-              (_draft.hasFatal && _draft.fatalTotal == 0)) {
-            _bannerError = 'Enter how many people were injured or fatal.';
-            return false;
-          }
-          if ((_draft.hasInjured &&
-                  (_draft.injuredNationalities.isEmpty ||
-                      !_draft.injuredNationalities.every((x) => x.isComplete))) ||
-              (_draft.hasFatal &&
-                  (_draft.fatalNationalities.isEmpty ||
-                      !_draft.fatalNationalities.every((x) => x.isComplete)))) {
-            _bannerError = 'Choose a nationality for every row.';
-            return false;
-          }
-          if ((_draft.hasInjured &&
-                  _draft.injuredNationalityTotal != _draft.injuredTotal) ||
-              (_draft.hasFatal &&
-                  _draft.fatalNationalityTotal != _draft.fatalTotal)) {
-            _bannerError =
-                'The nationalities must add up to the number of people entered.';
-            return false;
-          }
-          if (!_draft.affected.every((a) => a.isComplete)) {
-            _bannerError = 'Complete the fields of every injured person.';
-            return false;
-          }
-        }
-        if (_step == 4 &&
-            (_draft.description.trim().isEmpty ||
-                _draft.medicalAttention == null ||
-                (_draft.medicalAttention == true &&
-                    _draft.hospital.trim().isEmpty))) {
-          _bannerError = 'Complete the injuries fields.';
-          return false;
-        }
-        if (_step == 5 &&
-            (_draft.registration.trim().isEmpty ||
-                _draft.aircraftType.isEmpty)) {
-          _bannerError = 'Complete the aircraft fields.';
-          return false;
-        }
-        if (_step == 5 && _draft.authoritiesNotified == null) {
-          _bannerError = 'Tell us if the authorities were notified.';
-          return false;
-        }
-        return true;
-      case ClaimType.liability:
-        if (_step == 3 && _draft.thirdPartyName.trim().isEmpty) {
-          _bannerError = 'Enter the third party name.';
-          return false;
-        }
-        if (_step == 4 &&
-            (_draft.claimDamage.trim().isEmpty ||
-                _draft.writtenClaim == null ||
-                _draft.legalAction == null)) {
-          _bannerError = 'Complete the claim fields.';
-          return false;
-        }
-        if (_step == 5 &&
-            _draft.extraAircraft.any((e) => !e.isEmpty && !e.isComplete)) {
-          _bannerError = 'Complete or remove the additional aircraft.';
-          return false;
-        }
-        if (_step == 5 && _draft.authoritiesNotified == null) {
-          _bannerError = 'Tell us if the authorities were notified.';
-          return false;
-        }
-        return true;
-    }
+  void _goTo(int step) {
+    setState(() {
+      _step = step;
+      _showErrors = false;
+      _bannerError = null;
+    });
+    _scrollToTop();
+  }
+
+  /// The banner and the step title are at the top of the scroll.
+  void _scrollToTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _continue() async {
@@ -259,6 +250,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     setState(() => _showErrors = true);
     if (!_validate()) {
       setState(() {});
+      _scrollToTop();
       return;
     }
     setState(() {
@@ -282,6 +274,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             if (fields.isNotEmpty) fields.join('\n'),
           ].join('\n');
         });
+        _scrollToTop();
         return;
       }
       Navigator.pushAndRemoveUntil(
@@ -293,7 +286,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       );
       return;
     }
-    setState(() => _step += 1);
+    _goTo(_step + 1);
   }
 
   @override
@@ -309,6 +302,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           // pantallas pequeñas (320x568) quede espacio para el formulario.
           Expanded(
             child: ListView(
+              controller: _scroll,
               padding: EdgeInsets.zero,
               children: [
                 const ClaimsP2Header(
@@ -355,11 +349,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                           },
                           onBack: _step == 1
                               ? null
-                              : () => setState(() {
-                                    _step -= 1;
-                                    _showErrors = false;
-                                    _bannerError = null;
-                                  }),
+                              : () => _goTo(_step - 1),
                           continueLabel:
                               _step == _total ? 'Submit claim' : 'Continue',
                           showArrow: _step != _total,
@@ -414,11 +404,16 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   /// Tarjeta blanca del paso; en Files la nota va fuera de la tarjeta.
   List<Widget> _bodyWithNote() {
     _outsideNote = null;
-    final card = WhiteCard(child: _stepBody());
+    // Key by step so each step gets fresh text fields; otherwise Flutter
+    // reuses the previous step's field state and shows stale text.
+    final card = WhiteCard(
+      child: KeyedSubtree(key: ValueKey(_step), child: _stepBody()),
+    );
     return [card, if (_outsideNote != null) _outsideNote!];
   }
 
   Widget _stepBody() {
+    if (_step == _total) return _review();
     if (_step == 1) return _you();
     if (_step == 2) return _when();
     switch (widget.type) {
@@ -1217,7 +1212,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
         if (_draft.medicalAttention == true) ...[
           const FieldLabel('Hospital or medical centre', required: true),
-          _text((v) => _draft.hospital = v, _draft.hospital, 'Hospital'),
+          // Keyed so Witnesses, right below, does not take over this field's state.
+          _text((v) => _draft.hospital = v, _draft.hospital, 'Hospital',
+              fieldKey: const ValueKey('hospital')),
         ],
         const FieldLabel('Witnesses(optional)'),
         _area((v) => _draft.witnesses = v, _draft.witnesses, 2000,
@@ -1288,6 +1285,146 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
         const FieldLabel('Lawyer or law firm(optional)'),
         _text((v) => _draft.lawyer = v, _draft.lawyer, 'Name and contact'),
+      ],
+    );
+  }
+
+  /// Read-only summary of what will be sent. Blank optional fields are left out.
+  Widget _review() {
+    final d = _draft;
+    String yesNo(bool? v) => v == null ? '' : (v ? 'Yes' : 'No');
+    final hasPhase = widget.type == ClaimType.majorLoss ||
+        widget.type == ClaimType.incident;
+    final contact = [
+      ('Full name', d.fullName),
+      ('Airline', d.airline),
+      ('Email', d.email),
+      ('Phone', d.phone),
+      ('Official claim number with the insurer', d.insurerClaimNumber),
+    ];
+    final when = [
+      ('Date', d.date == null ? '' : DateFormat('dd MMM yyyy').format(d.date!)),
+      ('Time (local)', d.time),
+      ('Location', d.location),
+    ];
+    final aircraft = [
+      if (widget.type == ClaimType.incident) ('Category', d.category),
+      ('Registration', d.registration),
+      ('Aircraft type', d.aircraftType),
+      ('Flight number', d.flightNumber),
+      if (hasPhase) ('Flight phase', d.flightPhase),
+      if (widget.type == ClaimType.liability)
+        for (final (i, e) in d.extraAircraft.where((e) => e.isComplete).indexed)
+          ('Aircraft ${i + 2}', '${e.registration} · ${e.aircraftType}'),
+    ];
+    final authorities =
+        ('Were the authorities notified?', yesNo(d.authoritiesNotified));
+    final details = switch (widget.type) {
+      ClaimType.majorLoss => [
+          ('Describe the damage', d.description),
+          ('Estimated amount', d.estimatedAmount),
+          ('Is a third party involved?', yesNo(d.thirdPartyInvolved)),
+          if (d.thirdPartyInvolved == true)
+            ('Third party name', d.thirdPartyName),
+          authorities,
+          ('Report or reference number', d.authorityRef),
+        ],
+      ClaimType.incident => [
+          ('What happened?', d.description),
+          ('Was there damage?', yesNo(d.damageOccurred)),
+          if (d.damageOccurred == true)
+            ('Describe the damage', d.damageDescription),
+          ('Were there people injured?', yesNo(d.injuriesOccurred)),
+          if (d.injuriesOccurred == true)
+            ('Injured and fatalities (how many)?', d.injuriesText),
+          authorities,
+          ('Report or reference number', d.authorityRef),
+        ],
+      ClaimType.injuries => [
+          for (final (i, a) in d.affected.indexed)
+            (
+              'Person ${i + 1}',
+              [a.role, a.fatal ? 'Fatal' : a.severity].join(' · ')
+            ),
+          if (d.hasInjured)
+            (
+              'Injured by nationality',
+              d.injuredNationalities
+                  .map((x) => '${x.nationality}: ${x.quantity}')
+                  .join('\n')
+            ),
+          if (d.hasFatal)
+            (
+              'Fatal by nationality',
+              d.fatalNationalities
+                  .map((x) => '${x.nationality}: ${x.quantity}')
+                  .join('\n')
+            ),
+          ('Describe the injuries', d.description),
+          ('Did they receive medical attention?', yesNo(d.medicalAttention)),
+          if (d.medicalAttention == true)
+            ('Hospital or medical centre', d.hospital),
+          ('Witnesses', d.witnesses),
+          authorities,
+        ],
+      ClaimType.liability => [
+          ('Third party name', d.thirdPartyName),
+          ('Type', d.thirdPartyType),
+          ('Contact', d.thirdPartyContact),
+          ('Their insurer', d.theirInsurer),
+          ('What damage did they suffer?', d.claimDamage),
+          ('Amount claimed', d.amountClaimed),
+          ('Did you receive a written claim?', yesNo(d.writtenClaim)),
+          ('Has legal action been taken?', yesNo(d.legalAction)),
+          ('Lawyer or law firm', d.lawyer),
+          authorities,
+        ],
+    };
+    final files = [...d.photos, ...d.files].map((f) => f.name).join('\n');
+
+    const heading = TextStyle(
+      fontFamily: 'Inter',
+      fontWeight: FontWeight.w700,
+      fontSize: 18,
+      color: ClaimsTheme.ink,
+    );
+    List<Widget> section(String title, List<(String, String)> rows) {
+      final filled = rows.where((r) => r.$2.trim().isNotEmpty);
+      if (filled.isEmpty) return const [];
+      return [
+        const SizedBox(height: 20),
+        Text(title, style: heading.copyWith(fontSize: 16)),
+        for (final (label, value) in filled) ...[
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style: TextStyle(
+                fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+          ),
+          Text(
+            value.trim(),
+            style: const TextStyle(
+                fontFamily: 'Inter', fontSize: 15, color: ClaimsTheme.ink),
+          ),
+        ],
+      ];
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Review your claim', style: heading),
+        Text(
+          'Check the details before you submit. Go back to change them.',
+          style: TextStyle(
+              fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+        ),
+        ...section('Your details', contact),
+        ...section('When and where', when),
+        ...section('Aircraft', aircraft),
+        ...section('Claim details', details),
+        ...section(
+            'Attachments', [('Files', files.isEmpty ? 'No files' : files)]),
       ],
     );
   }

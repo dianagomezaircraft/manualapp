@@ -31,7 +31,7 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
   }
 
   List<Claim> get _visible {
-    if (_filter == 'Open') {
+    if (_filter == 'Received') {
       return _all.where((c) => c.status == ClaimStatus.open).toList();
     }
     return _all;
@@ -130,7 +130,7 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                   children: [
                     _chip('All claims', 'All claims (${_all.length})'),
                     const SizedBox(width: 8),
-                    _chip('Open', 'Open ($_openCount)'),
+                    _chip('Received', 'Received ($_openCount)'),
                   ],
                 ),
                 const SizedBox(height: 12),

@@ -347,18 +347,18 @@ void main() {
     expect(_label('Aircraft type', required: true), findsOneWidget);
 
     await _continue(t);
-    expect(find.text('Complete the aircraft fields.'), findsOneWidget);
+    expect(find.text('Complete the required fields: Registration, Aircraft type, Were the authorities notified?'), findsOneWidget);
 
     await t.enterText(_fields().at(0), 'N723AV'); // registration only
     await _continue(t);
-    expect(find.text('Complete the aircraft fields.'), findsOneWidget);
+    expect(find.text('Complete the required fields: Aircraft type, Were the authorities notified?'), findsOneWidget);
 
     await t.tap(find.text('Yes')); // authorities, type still missing
     await t.pumpAndSettle();
     await t.enterText(_fields().at(0), ''); // type only, no registration
     await _pick(t, _dropdowns().at(0), 'Airbus A320');
     await _continue(t);
-    expect(find.text('Complete the aircraft fields.'), findsOneWidget);
+    expect(find.text('Complete the required field: Registration.'), findsOneWidget);
 
     await t.enterText(_fields().at(0), 'N723AV');
     await _continue(t);
@@ -376,7 +376,7 @@ void main() {
       expect(_dropdowns(), findsNWidgets(2)); // aircraft type + flight phase
 
       await _continue(t);
-      expect(find.text('Complete the aircraft fields.'), findsOneWidget);
+      expect(find.text('Complete the required fields: Registration, Aircraft type.'), findsOneWidget);
       await t.enterText(_fields().at(0), 'N723AV');
       await _pick(t, _dropdowns().at(0), 'Boeing 737');
       await _continue(t);
@@ -404,7 +404,7 @@ void main() {
     await _pick(t, _dropdowns().at(0), 'Weather');
     await t.enterText(_fields().at(0), 'N723AV');
     await _continue(t);
-    expect(find.text('Complete the aircraft fields.'), findsOneWidget);
+    expect(find.text('Complete the required field: Aircraft type.'), findsOneWidget);
     expect(find.text('What happened'), findsNothing);
 
     await _pick(t, _dropdowns().at(1), 'Boeing 737');
