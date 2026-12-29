@@ -412,6 +412,27 @@ void main() {
     expect(find.text('What happened'), findsOneWidget); // step 4
   });
 
+  // KAN-22 BUG-01: Name (step 3) and the damage text (step 4) must not mix.
+  group('KAN-22 BUG-01 liability steps keep their own values', () {
+    guarded('Name and damage stay separate going forward and back', (t) async {
+      await _pumpForm(t, ClaimType.liability, 3);
+      await t.enterText(_fields().first, 'Carlos Mendoza');
+      await _continue(t);
+
+      // Step 4: the damage box must start empty (not a copy of Name).
+      expect(_label('What damage did they suffer?'), findsOneWidget);
+      expect(find.text('Carlos Mendoza'), findsNothing);
+
+      await t.enterText(_fields().first, 'Scratch on the left wing');
+      await t.tap(find.text('Back'));
+      await t.pumpAndSettle();
+
+      // Step 3: Name keeps its own value, not the damage text.
+      expect(find.text('Carlos Mendoza'), findsOneWidget);
+      expect(find.text('Scratch on the left wing'), findsNothing);
+    });
+  });
+
   // ---------------------------------------------------------------- Case 6
   group('6. Liability step 5', () {
     guarded('6a third-party text, add and remove aircraft', (t) async {
