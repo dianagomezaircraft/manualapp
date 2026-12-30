@@ -24,6 +24,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   String _userName = 'User';
   String? _selectedQuick;
   bool _claimsEnabled = false;
+  bool _flagLoaded = false;
 
   @override
   void initState() {
@@ -35,8 +36,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   Future<void> _loadClaimsFlag() async {
     final result = await ClaimsService.instance.isModuleEnabled();
-    if (!mounted || !result.success || result.data == null) return;
-    setState(() => _claimsEnabled = result.data!);
+    if (!mounted) return;
+    setState(() {
+      _claimsEnabled = result.success && result.data == true;
+      _flagLoaded = true;
+    });
   }
 
   Future<void> _loadName() async {
@@ -85,7 +89,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       topRight: Radius.circular(20),
                     ),
                   ),
-                  child: ListView(
+                  // Wait for the Claims flag so all cards appear together (KAN-26).
+                  child: !_flagLoaded
+                      ? const Center(child: CircularProgressIndicator())
+                      : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 22, 16, 24),
                     children: [
                       _hubCard(
