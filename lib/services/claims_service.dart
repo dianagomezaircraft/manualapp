@@ -96,7 +96,19 @@ class ClaimsService {
       return const ClaimsResult(success: true, data: true);
     }
     final enabled = _flagEnabled(result.data);
+    _lastModuleAnswer = enabled;
     return ClaimsResult(success: true, data: enabled);
+  }
+
+  bool? _lastModuleAnswer;
+
+  /// Whether the conversation may be shown now. Asks the server every time; if
+  /// that fails, uses its last answer, and false if it never answered.
+  Future<bool> conversationEnabled() async {
+    final result = await isModuleEnabled();
+    if (result.needsLogin) return false;
+    // isModuleEnabled reports "on" after a failure, so only trust the cache.
+    return _lastModuleAnswer ?? false;
   }
 
   bool _flagEnabled(Map<String, dynamic>? body) {
@@ -281,25 +293,30 @@ class ClaimsService {
     return types;
   }
 
-  /// Raw entries of GET /claims/{id}/messages (read only).
+  /// Body of GET /claims/{id}/messages (read only): `data` (newest first),
+  /// `hasMore` and `nextCursor`. [before] is the `nextCursor` of the page above.
   ///
-  /// The response is `{success, data: [...], count}` (seen on 2026-12-28; not in
-  /// the Swagger). The entries follow its `ClaimMessage` schema, still unverified.
-  Future<ClaimsResult<List<dynamic>>> messages(String claimId) async {
+  /// The server marks the conversation as read for this user when it answers.
+  Future<ClaimsResult<Map<String, dynamic>>> messages(String claimId,
+      {String? before}) async {
     final result = await _request(() async {
       final token = await _requireToken();
       return http.get(
-        Uri.parse('${ApiConfig.baseUrl}/claims/$claimId/messages'),
+        Uri.parse('${ApiConfig.baseUrl}/claims/$claimId/messages').replace(
+            queryParameters: {
+              'limit': '20',
+              if (before != null) 'before': before,
+            }),
         headers: _headers(token),
       );
     });
-    final data = result.data?['data'];
-    final ok = result.success && data is List;
+    final ok = result.success && result.data?['data'] is List;
     return ClaimsResult(
       success: ok,
-      data: ok ? data : null,
+      data: ok ? result.data : null,
       error: ok ? null : result.error ?? 'Could not load messages.',
       needsLogin: result.needsLogin,
+      statusCode: result.statusCode,
     );
   }
 
@@ -394,18 +411,31 @@ class ClaimsService {
     if (pending.isEmpty) {
       return ClaimsResult(success: true, data: claim);
     }
-    final uploaded = await uploadFiles(claimId: claim.id, files: pending);
-    if (!uploaded.success) {
+    // Se sube un archivo por petición: si el servidor rechaza uno (p. ej. un
+    // video), los demás adjuntos igual quedan guardados en el claim.
+    var latest = claim;
+    final failed = <String>[];
+    var needsLogin = false;
+    for (final file in pending) {
+      final uploaded = await uploadFiles(claimId: claim.id, files: [file]);
+      if (uploaded.success && uploaded.data != null) {
+        latest = uploaded.data!;
+      } else {
+        failed.add(file.name);
+        needsLogin = needsLogin || uploaded.needsLogin;
+      }
+    }
+    if (failed.isNotEmpty) {
+      final saved = pending.length - failed.length;
       return ClaimsResult(
         success: false,
-        data: claim,
+        data: latest,
         error:
-            'Claim ${claim.number} was created, but the files could not be uploaded. ${uploaded.error ?? ''}'
-                .trim(),
-        needsLogin: uploaded.needsLogin,
+            'Claim ${claim.number} was created. $saved of ${pending.length} files were saved; these could not be uploaded: ${failed.join(', ')}.',
+        needsLogin: needsLogin,
       );
     }
-    return uploaded;
+    return ClaimsResult(success: true, data: latest);
   }
 
   Future<ClaimsResult<Claim>> updateStatus({
@@ -445,6 +475,8 @@ class ClaimsService {
 
   static const int maxFiles = 10;
   static const int maxFileBytes = 10 * 1024 * 1024;
+  // Videos (about 10-20 minutes) get a higher limit than images and PDFs.
+  static const int maxVideoBytes = 200 * 1024 * 1024;
   static const Set<String> allowedExtensions = {
     'jpg',
     'jpeg',
@@ -469,7 +501,13 @@ class ClaimsService {
       }
       final size = file.bytes?.length ?? 0;
       if (size <= 0) return '${file.name}: the file is empty.';
-      if (size > maxFileBytes) return '${file.name}: each file must be 10 MB or less.';
+      if (file.isVideo) {
+        if (size > maxVideoBytes) {
+          return '${file.name}: each video must be 200 MB or less.';
+        }
+      } else if (size > maxFileBytes) {
+        return '${file.name}: each file must be 10 MB or less.';
+      }
     }
     return null;
   }
@@ -707,13 +745,12 @@ class ClaimsService {
           : DateFormat('yyyy-MM-dd').format(draft.date!),
       'time': draft.time.trim(),
       'location': draft.location.trim(),
-      'policyNumber': n(draft.policyNumber),
+      'insurerClaimNumber': n(draft.insurerClaimNumber),
       'category': n(draft.category),
       'registration': n(draft.registration),
       'aircraftType': n(draft.aircraftType),
       'flightNumber': n(draft.flightNumber),
       'flightPhase': n(draft.flightPhase),
-      'aircraftStatus': n(draft.aircraftStatus),
       'description': n(draft.description),
       'estimatedAmount': n(draft.estimatedAmount),
       'damageOccurred': draft.damageOccurred,
@@ -729,10 +766,43 @@ class ClaimsService {
       'theirInsurer': n(draft.theirInsurer),
       'authoritiesNotified': draft.authoritiesNotified,
       'authorityRef': n(draft.authorityRef),
-      'injuredName': n(draft.injuredName),
-      'injuredRole': n(draft.injuredRole),
-      'numberInjured': n(draft.numberInjured),
-      'severity': n(draft.severity),
+      // Legacy single-person fields, summarised from the affected list.
+      'injuredRole': n(draft.affected.isEmpty
+          ? draft.injuredRole
+          : draft.affected.first.role),
+      'numberInjured': n(draft.affected.isEmpty
+          ? draft.numberInjured
+          : '${draft.affected.length}'),
+      'severity': n(draft.affected.isEmpty
+          ? draft.severity
+          : draft.affected.any((a) => a.fatal)
+              ? 'Fatal'
+              : draft.affected.any((a) => a.severity == 'Serious')
+                  ? 'Serious'
+                  : 'Minor'),
+      if (draft.affected.isNotEmpty)
+        'affectedPeople': [
+          for (final a in draft.affected)
+            {
+              'role': a.role,
+              'severity': a.severity,
+              if (kNumberInjuredPerAffected) 'numberInjured': a.numberInjured,
+            }
+        ],
+      if (draft.hasInjured || draft.hasFatal)
+        'nationalities': [
+          if (draft.hasInjured)
+            for (final x in draft.injuredNationalities)
+              {'status': 'injured', 'nationality': x.nationality, 'quantity': x.quantity},
+          if (draft.hasFatal)
+            for (final x in draft.fatalNationalities)
+              {'status': 'fatal', 'nationality': x.nationality, 'quantity': x.quantity},
+        ],
+      if (draft.extraAircraft.any((e) => e.isComplete))
+        'additionalAircraft': [
+          for (final e in draft.extraAircraft.where((e) => e.isComplete))
+            {'registration': e.registration.trim(), 'aircraftType': e.aircraftType},
+        ],
       'medicalAttention': draft.medicalAttention,
       'hospital': when(draft.medicalAttention, draft.hospital),
       'witnesses': n(draft.witnesses),
@@ -809,8 +879,8 @@ class ClaimsService {
         error: _errorMessage(decoded) ??
             'Could not complete the request (${response.statusCode}).',
         needsLogin: response.statusCode == 401,
-        fieldErrors: _fieldErrors(decoded),
         statusCode: response.statusCode,
+        fieldErrors: _fieldErrors(decoded),
       );
     } on _AuthRequired {
       return const ClaimsResult(

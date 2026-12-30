@@ -60,7 +60,7 @@ extension ClaimTypeX on ClaimType {
   String get pickerBody {
     switch (this) {
       case ClaimType.majorLoss:
-        return 'Serious aircraft damage and death or serious injury incident.\nCall ARTS / Howden by phone first';
+        return 'Serious aircraft damage and/or multiple deaths or serious injuries (accident).\nCall ARTS / Howden by phone first';
       case ClaimType.incident:
         return 'Damage to the aircraft, an engine, spares or ground equipment (including FOD).';
       case ClaimType.injuries:
@@ -153,6 +153,13 @@ class ClaimAttachment {
     this.bytes,
     this.path,
   });
+
+  bool get isVideo {
+    final lower = name.toLowerCase();
+    return (mimeType?.startsWith('video/') ?? false) ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov');
+  }
 
   bool get hasFreshUrl {
     final value = url?.trim() ?? '';
@@ -323,7 +330,18 @@ class Claim {
     this.fields = const {},
     this.attachments = const [],
     this.events = const [],
+    this.unreadCount = 0,
   });
+
+  /// Messages this user has not read and did not write, counted by the server
+  /// (`unreadMessages` of GET /claims/{id}); 0 when missing.
+  /// The Swagger does not say the list sends it, only the detail.
+  final int unreadCount;
+
+  static int _unreadFrom(Map<String, dynamic> json) {
+    final value = json['unreadMessages'];
+    return value is int && value > 0 ? value : 0;
+  }
 
   factory Claim.fromJson(Map<String, dynamic> json) {
     final formRaw = json['form'];
@@ -390,6 +408,7 @@ class Claim {
           .map((e) => ClaimAttachment.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       events: events,
+      unreadCount: _unreadFrom(json),
     );
   }
 }
@@ -401,6 +420,46 @@ String? _statusCode(dynamic raw) {
     if (code is String && code.trim().isNotEmpty) return code.trim();
   }
   return null;
+}
+
+/// KAN-22: show "number injured" in each affected person's form.
+/// false = it only lives in the initial per-role count (pending confirmation).
+const kNumberInjuredPerAffected = false;
+
+/// Most injured (or fatal) people that can be entered per role. One form is
+/// built for each person, so this also keeps the step usable.
+const kMaxAffectedPerRole = 300;
+
+/// One injured / fatal person of an Injuries claim (one form each).
+class AffectedPerson {
+  AffectedPerson({required this.role, required this.fatal})
+      : severity = fatal ? 'Fatal' : '';
+  final String role;
+  final bool fatal;
+  String severity;
+  String numberInjured = '1';
+
+  bool get isComplete =>
+      severity.isNotEmpty &&
+      (!kNumberInjuredPerAffected || numberInjured.trim().isNotEmpty);
+}
+
+/// A nationality and how many injured (or fatal) people have it.
+class NationalityCount {
+  NationalityCount({this.nationality = '', this.quantity = 1});
+  String nationality;
+  int quantity;
+
+  bool get isComplete => nationality.trim().isNotEmpty && quantity > 0;
+}
+
+/// Extra aircraft of a Liability claim (besides the first one).
+class ExtraAircraft {
+  String registration = '';
+  String aircraftType = '';
+
+  bool get isEmpty => registration.trim().isEmpty && aircraftType.isEmpty;
+  bool get isComplete => registration.trim().isNotEmpty && aircraftType.isNotEmpty;
 }
 
 class ClaimDraft {
@@ -415,13 +474,13 @@ class ClaimDraft {
   DateTime? date;
   String time = '';
   String location = '';
-  String policyNumber = '';
+  /// Official claim number the insurer already assigned (optional).
+  String insurerClaimNumber = '';
   String category = '';
   String registration = '';
   String aircraftType = '';
   String flightNumber = '';
   String flightPhase = '';
-  String aircraftStatus = '';
   String description = '';
   String estimatedAmount = '';
   bool? damageOccurred;
@@ -432,7 +491,15 @@ class ClaimDraft {
   String authorityRef = '';
   bool? injuriesOccurred;
   String injuriesText = '';
-  String injuredName = '';
+  // Injuries claim: counts per role, then one AffectedPerson per count.
+  final Map<String, int> injuredCounts = {};
+  final Map<String, int> fatalCounts = {};
+  List<AffectedPerson> affected = [];
+  bool hasInjured = false;
+  bool hasFatal = false;
+  final List<NationalityCount> injuredNationalities = [];
+  final List<NationalityCount> fatalNationalities = [];
+  final List<ExtraAircraft> extraAircraft = [];
   String injuredRole = '';
   String numberInjured = '';
   String severity = '';
@@ -444,6 +511,31 @@ class ClaimDraft {
   String theirInsurer = '';
   String claimDamage = '';
   String amountClaimed = '';
+
+  int get injuredTotal => injuredCounts.values.fold(0, (a, b) => a + b);
+  int get fatalTotal => fatalCounts.values.fold(0, (a, b) => a + b);
+  int get injuredNationalityTotal =>
+      injuredNationalities.fold(0, (a, b) => a + b.quantity);
+  int get fatalNationalityTotal =>
+      fatalNationalities.fold(0, (a, b) => a + b.quantity);
+
+  /// Rebuilds [affected] from the counts, keeping data already typed and
+  /// dropping surplus forms (last ones of each role/kind first).
+  void syncAffected(List<String> roles) {
+    final old = affected;
+    affected = [];
+    for (final role in roles) {
+      for (final fatal in [false, true]) {
+        final n = (fatal ? fatalCounts : injuredCounts)[role] ?? 0;
+        final prev =
+            old.where((a) => a.role == role && a.fatal == fatal).toList();
+        for (var i = 0; i < n; i++) {
+          affected.add(
+              i < prev.length ? prev[i] : AffectedPerson(role: role, fatal: fatal));
+        }
+      }
+    }
+  }
   bool? writtenClaim;
   bool? legalAction;
   String lawyer = '';

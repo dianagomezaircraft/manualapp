@@ -24,9 +24,13 @@ dependencies:
   local_auth: ^2.3.0
   google_fonts: ^6.2.1
   webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.7.0
+  webview_flutter_wkwebview: ^3.18.0
   web: ^1.1.1
   file_picker: ^8.1.7
   http_parser: ^4.1.2
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
   permission_handler: ^12.0.1
 
 dev_dependencies:
@@ -45,6 +49,7 @@ flutter:
 
   assets:
     - assets/p2/
+    - assets/p2/logos/
     - assets/background_1.png
     - assets/background_building.png
     - assets/background.png

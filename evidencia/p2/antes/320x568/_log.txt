@@ -1,0 +1,4 @@
+majorLoss: ok
+incident: ok
+injuries: ok
+liability: ok

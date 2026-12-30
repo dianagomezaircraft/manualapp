@@ -1,10 +1,13 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../models/claim.dart';
 import '../../services/auth_service.dart';
 import '../../theme/claims_theme.dart';
 import 'claims_p2_nav.dart';
+import 'p2_svg.dart';
 
 enum ClaimsP2Tab { report, mine, contact }
 
@@ -92,11 +95,9 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
                                 ),
                               ),
                               if (!widget.showBack)
-                                Image.asset(
-                                  'assets/logoWhite.png',
-                                  height: 40,
-                                  errorBuilder: (_, __, ___) =>
-                                      const SizedBox.shrink(),
+                                SvgPicture.asset(
+                                  'assets/p2/logos/L01_ARTS_logo_header_blanco.svg',
+                                  height: 56,
                                 ),
                             ],
                           ),
@@ -273,8 +274,8 @@ class _ClaimsP2HeaderState extends State<ClaimsP2Header> {
               ),
               if (phone) ...[
                 const SizedBox(width: 6),
-                const Icon(Icons.phone_outlined,
-                    size: 16, color: ClaimsTheme.navy),
+                const P2Svg('assets/p2/logos/L07_Contact_phone_derecha.svg',
+                    size: 18, zoom: 1.9),
               ],
             ],
           ),
@@ -714,6 +715,7 @@ class InfoBanner extends StatelessWidget {
     this.color = const Color(0xFFFDF3E0),
     this.iconColor = ClaimsTheme.gold,
     this.icon = Icons.info_outline,
+    this.leftBar = false,
   });
 
   final String text;
@@ -721,19 +723,22 @@ class InfoBanner extends StatelessWidget {
   final Color iconColor;
   final IconData icon;
 
+  /// Barra de acento lateral (Propuesta 2) en lugar del borde completo.
+  final bool leftBar;
+
   @override
   Widget build(BuildContext context) {
     // Propuesta 2: si el texto trae dos partes, la primera va en negrita.
     final nl = text.indexOf('\n');
     final head = nl > 0 ? text.substring(0, nl) : null;
     final body = nl > 0 ? text.substring(nl + 1) : text;
-    return Container(
+    final content = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2C98F)),
+        borderRadius: leftBar ? null : BorderRadius.circular(14),
+        border: leftBar ? null : Border.all(color: const Color(0xFFE2C98F)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -767,6 +772,19 @@ class InfoBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (!leftBar) return content;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: iconColor),
+            Expanded(child: content),
+          ],
+        ),
       ),
     );
   }
@@ -1002,4 +1020,27 @@ Future<(bool, FilePickerResult)?> pickClaimAttachments(
     allowedExtensions: media ? null : const ['pdf'],
   );
   return picked == null ? null : (media, picked);
+}
+
+/// Count field of the Injuries step: whole numbers only (no letters, signs or
+/// decimals), no leading zeros, and never above [max]. The field shows what is
+/// really used, so it never keeps a value such as 99999 that was cut down.
+class AffectedCountFormatter extends TextInputFormatter {
+  const AffectedCountFormatter({this.max = kMaxAffectedPerRole});
+  final int max;
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(text: '');
+    }
+    final n = int.parse(digits.length > 9 ? '9' * 9 : digits);
+    final text = '${n > max ? max : n}';
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 }

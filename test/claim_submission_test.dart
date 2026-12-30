@@ -304,9 +304,11 @@ void main() {
       (tester) async {
     await open(tester, ClaimType.injuries);
     await fillStepsOneAndTwo(tester);
-    await choose(tester, 0, 'Crew');
-    await tester.enterText(field('1'), '1');
-    await choose(tester, 1, 'Minor');
+    await tap(tester, find.widgetWithText(CheckboxListTile, 'Injured'));
+    await tester.enterText(field('0').first, '1');
+    await tester.pumpAndSettle();
+    await choose(tester, 0, 'Afghanistan'); // nationality
+    await choose(tester, 1, 'Minor'); // severity
     await next(tester);
 
     final witnesses = field('Names and contact details of any witnesses');

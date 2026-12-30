@@ -12,7 +12,7 @@ class MessagePage {
 
 /// Screens only depend on this interface.
 abstract class MessagesRepository {
-  /// Newest page when [cursor] is null.
+  /// Newest page when [cursor] is null. Fetching marks the conversation as read.
   Future<ClaimsResult<MessagePage>> fetch(String claimId, {String? cursor});
 
   /// False hides the composer.
@@ -34,8 +34,6 @@ MessagesRepository createMessagesRepository(String currentUserId) =>
         : FakeMessagesRepository(
             currentUserId: currentUserId, scenario: _fakeMessages);
 
-/// TODO pendiente C2-E1b.1: the endpoint has no pagination, so everything comes
-/// as one page. Pass the cursor along once the backend offers it.
 class ApiMessagesRepository implements MessagesRepository {
   ApiMessagesRepository({required this.currentUserId});
 
@@ -44,22 +42,28 @@ class ApiMessagesRepository implements MessagesRepository {
   @override
   Future<ClaimsResult<MessagePage>> fetch(String claimId,
       {String? cursor}) async {
-    final result = await ClaimsService.instance.messages(claimId);
-    final data = result.data;
-    if (data == null) {
+    final result =
+        await ClaimsService.instance.messages(claimId, before: cursor);
+    final body = result.data;
+    if (body == null) {
       return ClaimsResult(
           success: false,
           error: result.error,
-          needsLogin: result.needsLogin);
+          needsLogin: result.needsLogin,
+          statusCode: result.statusCode);
     }
     try {
       return ClaimsResult(
         success: true,
-        data: MessagePage([
-          for (final entry in data)
-            ClaimMessage.fromJson(entry as Map<String, dynamic>,
-                currentUserId: currentUserId),
-        ]),
+        data: MessagePage(
+          [
+            for (final entry in body['data'] as List)
+              ClaimMessage.fromJson(entry as Map<String, dynamic>,
+                  currentUserId: currentUserId),
+          ],
+          nextCursor:
+              body['hasMore'] == true ? body['nextCursor'] as String? : null,
+        ),
       );
     } catch (_) {
       return const ClaimsResult(
@@ -144,6 +148,8 @@ class FakeMessagesRepository implements MessagesRepository {
         text: text,
         sentAt: at,
         status: status,
+        fromAgent: !mine,
+        readAt: mine ? null : at,
       );
     }
 

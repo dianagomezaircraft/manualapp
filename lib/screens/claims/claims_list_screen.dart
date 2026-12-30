@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../widgets/claims/p2_svg.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/claim.dart';
 import '../../screens/login_screen.dart';
+import '../../models/claim_message.dart';
+import '../../services/claim_reads.dart';
 import '../../services/claims_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
@@ -39,14 +42,20 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
   int get _openCount =>
       _all.where((c) => c.status == ClaimStatus.open).length;
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet] keeps the rows on screen while reloading, and if that fails.
+  Future<void> _load({bool quiet = false}) async {
+    final keep = quiet && _all.isNotEmpty;
+    if (!keep) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    final checkpoint = ClaimReads.instance.checkpoint();
     final result = await ClaimsService.instance.list();
     if (!mounted) return;
     if (!result.success) {
+      if (keep && !result.needsLogin) return;
       setState(() {
         _loading = false;
         _error = result.error;
@@ -54,7 +63,9 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
       if (result.needsLogin) _goLogin();
       return;
     }
+    ClaimReads.instance.refreshed(result.data ?? [], checkpoint);
     setState(() {
+      _error = null;
       _all = result.data ?? [];
       _loading = false;
     });
@@ -177,40 +188,43 @@ class _ClaimsListScreenState extends State<ClaimsListScreen> {
                               builder: (_) => ClaimDetailScreen(claimId: c.id),
                             ),
                           );
-                          if (mounted) _load();
+                          if (mounted) _load(quiet: true);
                         },
                       )),
               ],
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton.icon(
-                onPressed: _report,
-                icon: const Icon(Icons.add, size: 20),
-                label: const Text(
-                  'Report a claim',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
+          // Fixed above the bottom menu so it stays visible however many
+          // claims there are; the list scrolls above it and never under it.
+          if (!_loading)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: _report,
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text(
+                    'Report a claim',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
                   ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: ClaimsTheme.gold,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: ClaimsTheme.gold,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
       bottomNavigationBar: const AppBottomNavigation(
@@ -294,7 +308,7 @@ class _ClaimRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        claim.number,
+                        'Claim reference ${claim.number}',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 12,
@@ -302,7 +316,7 @@ class _ClaimRow extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        DateFormat('MMM d, yyyy').format(claim.reportedAt),
+                        'AC registry ${claim.registration ?? '—'} · Date of loss ${DateFormat('MMM d, yyyy').format(claim.lossDate ?? claim.reportedAt)}',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 12,
@@ -312,6 +326,7 @@ class _ClaimRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                _UnreadBadge(claim),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -329,12 +344,42 @@ class _ClaimRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                Icon(Icons.chevron_right, color: Colors.grey[400]),
+                const P2Svg('assets/p2/logos/L08_flecha_fila_claim.svg',
+                    size: 18, zoom: 2.0),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Replies not read yet, only when there are some.
+class _UnreadBadge extends StatelessWidget {
+  const _UnreadBadge(this.claim);
+  final Claim claim;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ClaimReads.instance,
+      builder: (context, child) {
+        final count = ClaimReads.instance.unread(claim);
+        final text = formatUnreadBadge(count);
+        if (text == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Semantics(
+            label: '$count unread ${count == 1 ? 'reply' : 'replies'}',
+            excludeSemantics: true,
+            child: Badge(
+              backgroundColor: ClaimsTheme.error,
+              label: Text(text),
+            ),
+          ),
+        );
+      },
     );
   }
 }

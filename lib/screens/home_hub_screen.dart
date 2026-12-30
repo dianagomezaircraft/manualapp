@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/claims_service.dart';
+import '../services/push_notifications_service.dart';
 import '../theme/claims_theme.dart';
 import '../widgets/app_bottom_navigation.dart';
 import 'category_screen.dart';
@@ -24,6 +25,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   String _userName = 'User';
   String? _selectedQuick;
   bool _claimsEnabled = false;
+  bool _flagLoaded = false;
 
   @override
   void initState() {
@@ -31,12 +33,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     _userName = widget.userName;
     _loadName();
     _loadClaimsFlag();
+    // After login: opens a waiting notice and asks for permission.
+    PushNotificationsService.instance.onHome(Navigator.of(context));
   }
 
   Future<void> _loadClaimsFlag() async {
     final result = await ClaimsService.instance.isModuleEnabled();
-    if (!mounted || !result.success || result.data == null) return;
-    setState(() => _claimsEnabled = result.data!);
+    if (!mounted) return;
+    setState(() {
+      _claimsEnabled = result.success && result.data == true;
+      _flagLoaded = true;
+    });
   }
 
   Future<void> _loadName() async {
@@ -85,8 +92,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       topRight: Radius.circular(20),
                     ),
                   ),
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 24),
+                  // Wait for the Claims flag so all cards appear together.
+                  child: !_flagLoaded
+                      ? const Center(child: CircularProgressIndicator())
+                      : ListView(
+                    padding: EdgeInsets.fromLTRB(
+                        16, MediaQuery.of(context).size.height < 640 ? 14 : 22, 16, 24),
                     children: [
                       _hubCard(
                         title: 'CLAIMS MANUAL',
@@ -180,8 +191,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     required String iconAsset,
     required VoidCallback onTap,
   }) {
+    // Adaptación por alto: en 320x568 caben las 3 tarjetas sobre la barra
+    // inferior; en 430x932 se escalan para no dejar tanto espacio vacío.
+    final h = MediaQuery.of(context).size.height;
+    final compact = h < 640;
+    final tall = h >= 880;
+    final vPad = compact ? 16.0 : (tall ? 38.0 : 30.0);
+    final gap = compact ? 10.0 : (tall ? 18.0 : 14.0);
+    final iconW = compact ? 40.0 : (tall ? 54.0 : 46.0);
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: EdgeInsets.only(bottom: gap),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -199,7 +218,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 30, 18, 30),
+            padding: EdgeInsets.fromLTRB(22, vPad, 18, vPad),
             child: Row(
               children: [
                 Expanded(
@@ -229,7 +248,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     ],
                   ),
                 ),
-                Image.asset(iconAsset, width: 46, fit: BoxFit.contain),
+                Image.asset(iconAsset, width: iconW, fit: BoxFit.contain),
               ],
             ),
           ),

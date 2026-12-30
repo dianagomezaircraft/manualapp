@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../config/nationalities.dart';
 import '../../models/claim.dart';
 import '../../services/auth_service.dart';
 import '../../services/claims_service.dart';
@@ -10,8 +12,10 @@ import '../../widgets/claims/claims_widgets.dart';
 import 'claim_confirmation_screen.dart';
 
 class ClaimReportScreen extends StatefulWidget {
-  const ClaimReportScreen({super.key, required this.type});
+  const ClaimReportScreen({super.key, required this.type, this.initialStep = 1});
   final ClaimType type;
+  @visibleForTesting
+  final int initialStep;
 
   @override
   State<ClaimReportScreen> createState() => _ClaimReportScreenState();
@@ -24,6 +28,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   int _step = 1;
   bool _showErrors = false;
   bool _submitting = false;
+  bool _prefilled = false;
   String? _bannerError;
 
   static const _incidentCategories = [
@@ -33,26 +38,15 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     'Weather',
     'Other',
   ];
-  static const _majorCategories = [
-    'Hull - serious damage',
-    'Catastrophe',
-    'Total loss',
-    'Other',
-  ];
   static const _phases = ['Taxi', 'Take-off', 'Climb', 'Cruise', 'Descent', 'Landing', 'Parked'];
-  static const _statuses = [
-    'Damaged - not airworthy',
-    'Damaged - airworthy',
-    'Unknown',
-  ];
   static const _roles = ['Passenger', 'Crew', 'Ground staff', 'Third party'];
-  static const _severities = ['Minor', 'Serious', 'Fatal'];
   static const _tpTypes = ['Company', 'Individual', 'Airport', 'Other'];
 
   @override
   void initState() {
     super.initState();
     _draft.type = widget.type;
+    _step = widget.initialStep;
     _prefill();
   }
 
@@ -68,6 +62,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     final user = await _auth.getUserData();
     if (!mounted) return;
     setState(() {
+      _prefilled = true;
       _draft.fullName = name;
       _draft.email = email;
       final airline = user?['airline'];
@@ -108,15 +103,51 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   }
 
   bool _validate() {
+    _bannerError = _specialError();
+    if (_bannerError != null) return false;
     final missing = _missingFields();
-    if (missing.isEmpty) {
-      _bannerError = null;
-      return true;
-    }
+    if (missing.isEmpty) return true;
     final names = missing.join(', ');
     _bannerError =
         'Complete the required field${missing.length > 1 ? 's' : ''}: $names${names.endsWith('?') ? '' : '.'}';
     return false;
+  }
+
+  /// Rules that are not just "this field is empty": injured people and extra
+  /// aircraft.
+  String? _specialError() {
+    final d = _draft;
+    switch ((widget.type, _step)) {
+      case (ClaimType.injuries, 3):
+        if (!d.hasInjured && !d.hasFatal) {
+          return 'Select whether there are injured people, fatalities or both.';
+        }
+        if ((d.hasInjured && d.injuredTotal == 0) ||
+            (d.hasFatal && d.fatalTotal == 0)) {
+          return 'Enter how many people were injured or fatal.';
+        }
+        if ((d.hasInjured &&
+                (d.injuredNationalities.isEmpty ||
+                    !d.injuredNationalities.every((x) => x.isComplete))) ||
+            (d.hasFatal &&
+                (d.fatalNationalities.isEmpty ||
+                    !d.fatalNationalities.every((x) => x.isComplete)))) {
+          return 'Choose a nationality for every row.';
+        }
+        if ((d.hasInjured && d.injuredNationalityTotal != d.injuredTotal) ||
+            (d.hasFatal && d.fatalNationalityTotal != d.fatalTotal)) {
+          return 'The nationalities must add up to the number of people entered.';
+        }
+        if (!d.affected.every((a) => a.isComplete)) {
+          return 'Complete the fields of every injured person.';
+        }
+      case (ClaimType.liability, 5):
+        if (d.extraAircraft.any((e) => !e.isEmpty && !e.isComplete)) {
+          return 'Complete or remove the additional aircraft.';
+        }
+      default:
+    }
+    return null;
   }
 
   /// Labels of the empty required fields of the current step, as shown in it.
@@ -141,11 +172,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     switch ((widget.type, _step)) {
       case (ClaimType.majorLoss || ClaimType.incident, 3):
         return [
-          if (blank(d.category)) 'Category',
+          if (widget.type == ClaimType.incident && blank(d.category))
+            'Category',
           if (blank(d.registration)) 'Registration',
           if (blank(d.aircraftType)) 'Aircraft type',
-          if (widget.type == ClaimType.majorLoss && blank(d.aircraftStatus))
-            'Aircraft status',
         ];
       case (ClaimType.majorLoss, 4):
         return [if (blank(d.description)) 'Describe the damage'];
@@ -170,12 +200,6 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             'Injured and fatalities (how many)?',
           if (d.authoritiesNotified == null) 'Were the authorities notified?',
         ];
-      case (ClaimType.injuries, 3):
-        return [
-          if (blank(d.injuredRole)) 'Role',
-          if (blank(d.numberInjured)) 'Number injured',
-          if (blank(d.severity)) 'Severity',
-        ];
       case (ClaimType.injuries, 4):
         return [
           if (blank(d.description)) 'Describe the injuries',
@@ -191,7 +215,13 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           if (d.writtenClaim == null) 'Did you receive a written claim?',
           if (d.legalAction == null) 'Has legal action been taken?',
         ];
-      case (ClaimType.injuries || ClaimType.liability, 5):
+      case (ClaimType.injuries, 5):
+        return [
+          if (blank(d.registration)) 'Registration',
+          if (blank(d.aircraftType)) 'Aircraft type',
+          if (d.authoritiesNotified == null) 'Were the authorities notified?',
+        ];
+      case (ClaimType.liability, 5):
         return [
           if (d.authoritiesNotified == null) 'Were the authorities notified?',
         ];
@@ -260,6 +290,9 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Tras un intento fallido, el aviso y las notas por campo se recalculan con
+    // cada cambio: desaparecen en cuanto el campo es válido.
+    if (_showErrors) _validate();
     return Scaffold(
       backgroundColor: ClaimsTheme.formPage,
       body: Column(
@@ -371,7 +404,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   List<Widget> _bodyWithNote() {
     _outsideNote = null;
     // Key by step so each step gets fresh text fields; otherwise Flutter
-    // reuses the previous step's field state and shows stale text.
+    // reuses the previous step's field state and shows stale text (KAN-22 BUG-01).
     final card = WhiteCard(
       child: KeyedSubtree(key: ValueKey(_step), child: _stepBody()),
     );
@@ -401,14 +434,14 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       case ClaimType.injuries:
         if (_step == 3) return _injuredPerson();
         if (_step == 4) return _injuries();
-        if (_step == 5) return _optionalAircraft();
+        if (_step == 5) return _optionalAircraft(mandatory: true);
         return _files(
           'Do not upload medical records unless ARTS asks for them. A short note from the medical centre is enough.',
         );
       case ClaimType.liability:
         if (_step == 3) return _liabilityThirdParty();
         if (_step == 4) return _liabilityClaim();
-        if (_step == 5) return _optionalAircraft();
+        if (_step == 5) return _optionalAircraft(thirdParty: true);
         return _files(
           'Do not admit liability or agree to any payment with the third party. ARTS will handle the claim.',
         );
@@ -423,7 +456,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           const InfoBanner(
             icon: Icons.phone_in_talk_outlined,
             text:
-                'Call ARTS / Howden first\nSerious damage, death and/or serious injury? Give immediate notice to ARTS and/or Howden by phone before filling in this form (Major Loss procedure).',
+                'Call ARTS / Howden first\nSerious aircraft damage and/or multiple deaths or serious injuries (accident)? Give immediate notice to ARTS and/or Howden by phone before filling in this form (Major Loss procedure).',
           ),
           const SizedBox(height: 16),
         ],
@@ -442,17 +475,24 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
         const FieldLabel('Full name', required: true),
         _text((v) => _draft.fullName = v, _draft.fullName, 'Full name',
-            fieldKey: ValueKey('name-${_draft.fullName}')),
+            error: _showErrors && _draft.fullName.trim().isEmpty,
+            fieldKey: ValueKey('name-$_prefilled')),
         const FieldLabel('Airline', required: true),
         _text((v) => _draft.airline = v, _draft.airline, 'Airline',
-            fieldKey: ValueKey('airline-${_draft.airline}')),
+            error: _showErrors && _draft.airline.trim().isEmpty,
+            fieldKey: ValueKey('airline-$_prefilled')),
         const FieldLabel('Email', required: true),
         _text((v) => _draft.email = v, _draft.email, 'Email',
+            error: _showErrors && _draft.email.trim().isEmpty,
             type: TextInputType.emailAddress,
-            fieldKey: ValueKey('email-${_draft.email}')),
+            fieldKey: ValueKey('email-$_prefilled')),
         const FieldLabel('Phone', required: true),
         _text((v) => _draft.phone = v, _draft.phone, 'Phone',
+            error: _showErrors && _draft.phone.trim().isEmpty,
             type: TextInputType.phone),
+        const FieldLabel('Official claim number with the insurer(optional)'),
+        _text((v) => _draft.insurerClaimNumber = v, _draft.insurerClaimNumber,
+            'Insurer claim number'),
       ],
     );
   }
@@ -541,12 +581,21 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
-  Widget _aircraft({required bool required, required bool major}) {
+  Widget _aircraft({
+    required bool required,
+    required bool major,
+    bool mandatory = false,
+    bool thirdParty = false,
+  }) {
+    // Registration and aircraft type are mandatory in the claims that ask for
+    // the aircraft ("required") and also in Injuries ("mandatory").
+    final must = required || mandatory;
+    final showCategory = required && !major;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          required ? 'Aircraft and category' : 'Aircraft',
+          showCategory ? 'Aircraft and category' : 'Aircraft',
           style: const TextStyle(
             fontFamily: 'Inter',
             fontWeight: FontWeight.w700,
@@ -554,16 +603,18 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             color: ClaimsTheme.ink,
           ),
         ),
-        if (!required)
+        if (!must)
           Text(
-            'Optional. Fill in if an aircraft was involved.',
+            thirdParty
+                ? 'Optional. Fill in if a third-party aircraft was involved.'
+                : 'Optional. Fill in if an aircraft was involved.',
             style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
           ),
-        if (required) ...[
-          FieldLabel('Category', required: required),
+        if (showCategory) ...[
+          const FieldLabel('Category', required: true),
           _dropdown(
             _draft.category,
-            major ? _majorCategories : _incidentCategories,
+            _incidentCategories,
             (v) => setState(() => _draft.category = v ?? ''),
           ),
         ],
@@ -573,11 +624,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FieldLabel(
-                      required ? 'Registration' : 'Registration(optional)',
-                      required: required),
+                  FieldLabel(must ? 'Registration' : 'Registration(optional)',
+                      required: must),
                   _text((v) => _draft.registration = v, _draft.registration,
-                      required ? 'Registration' : 'Registration(optional)'),
+                      must ? 'Registration' : 'Registration(optional)'),
                 ],
               ),
             ),
@@ -586,11 +636,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FieldLabel(
-                      required ? 'Aircraft type' : 'Aircraft type(optional)',
-                      required: required),
+                  FieldLabel(must ? 'Aircraft type' : 'Aircraft type(optional)',
+                      required: must),
                   _text((v) => _draft.aircraftType = v, _draft.aircraftType,
-                      required ? 'Aircraft type' : 'Aircraft type(optional)'),
+                      must ? 'Aircraft type' : 'Aircraft type(optional)'),
                 ],
               ),
             ),
@@ -603,7 +652,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FieldLabel('Flight number(optional)', required: false),
+                  const FieldLabel('Flight number(optional)', required: false),
                   _text((v) => _draft.flightNumber = v, _draft.flightNumber,
                       'Flight number(optional)'),
                 ],
@@ -615,8 +664,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FieldLabel(major ? 'Flight phase' : 'Flight phase',
-                        required: false),
+                    const FieldLabel('Flight phase', required: false),
                     _dropdown(
                       _draft.flightPhase.isEmpty ? null : _draft.flightPhase,
                       _phases,
@@ -628,23 +676,21 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             ],
           ],
         ),
-        if (major) ...[
-          const FieldLabel('Aircraft status', required: true),
-          _dropdown(
-            _draft.aircraftStatus.isEmpty ? null : _draft.aircraftStatus,
-            _statuses,
-            (v) => setState(() => _draft.aircraftStatus = v ?? ''),
-          ),
-        ],
       ],
     );
   }
 
-  Widget _optionalAircraft() {
+  Widget _optionalAircraft({bool mandatory = false, bool thirdParty = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _aircraft(required: false, major: false),
+        _aircraft(
+          required: false,
+          major: false,
+          mandatory: mandatory,
+          thirdParty: thirdParty,
+        ),
+        if (thirdParty) ..._extraAircraftSection(),
         const SizedBox(height: 16),
         const Text(
           'Authorities',
@@ -663,6 +709,74 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
         ),
       ],
     );
+  }
+
+  /// Liability: more aircraft besides the first one.
+  List<Widget> _extraAircraftSection() {
+    var n = 1;
+    return [
+      for (final e in _draft.extraAircraft) ...[
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Aircraft ${++n}',
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: ClaimsTheme.ink,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Remove aircraft',
+              icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
+              onPressed: () => setState(() => _draft.extraAircraft.remove(e)),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Registration', required: true),
+                  _text((v) => e.registration = v, e.registration, 'Registration',
+                      fieldKey: ObjectKey(('xr', e))),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Aircraft type', required: true),
+                  _text((v) => e.aircraftType = v, e.aircraftType, 'Aircraft type',
+                      fieldKey: ObjectKey(('xt', e))),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _draft.extraAircraft.add(ExtraAircraft())),
+          icon: const Icon(Icons.add, size: 20),
+          label: const Text(
+            'Add another aircraft',
+            style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+          ),
+          style: TextButton.styleFrom(foregroundColor: ClaimsTheme.navy),
+        ),
+      ),
+    ];
   }
 
   Widget _majorDamage() {
@@ -790,6 +904,8 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           _area((v) => _draft.injuriesText = v, _draft.injuriesText, 500),
           const SizedBox(height: 8),
           const InfoBanner(
+            icon: Icons.warning_amber_rounded,
+            leftBar: true,
             text: 'Please also open an Injuries claim for the people involved.',
           ),
         ],
@@ -805,56 +921,261 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     );
   }
 
+  static const _sectionTitleStyle = TextStyle(
+    fontFamily: 'Inter',
+    fontWeight: FontWeight.w700,
+    fontSize: 18,
+    color: ClaimsTheme.ink,
+  );
+
   Widget _injuredPerson() {
+    Widget count(String role, Map<String, int> counts) => _text(
+          (v) => setState(() {
+            final n = (int.tryParse(v) ?? 0).clamp(0, kMaxAffectedPerRole);
+            n == 0 ? counts.remove(role) : counts[role] = n;
+            _draft.syncAffected(_roles);
+          }),
+          (counts[role] ?? 0) == 0 ? '' : '${counts[role]}',
+          '0',
+          type: TextInputType.number,
+          formatters: const [AffectedCountFormatter()],
+        );
+
+    Widget kindToggle(String label, bool value, ValueChanged<bool> onChanged) =>
+        // Own Material so the ink shows over the card background.
+        Material(
+          type: MaterialType.transparency,
+          child: CheckboxListTile(
+            value: value,
+            onChanged: (v) => onChanged(v ?? false),
+            title: Text(
+              label,
+              style: const TextStyle(
+                  fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
+            ),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeColor: ClaimsTheme.navy,
+          ),
+        );
+
+    var i = 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Injured person',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-            color: ClaimsTheme.ink,
+        const Text('Are there injured people or fatalities?',
+            style: _sectionTitleStyle),
+        kindToggle('Injured', _draft.hasInjured, (v) {
+          setState(() {
+            _draft.hasInjured = v;
+            if (v) {
+              if (_draft.injuredNationalities.isEmpty) {
+                _draft.injuredNationalities.add(NationalityCount());
+              }
+            } else {
+              _draft.injuredCounts.clear();
+              _draft.injuredNationalities.clear();
+            }
+            _draft.syncAffected(_roles);
+          });
+        }),
+        kindToggle('Fatal', _draft.hasFatal, (v) {
+          setState(() {
+            _draft.hasFatal = v;
+            if (v) {
+              if (_draft.fatalNationalities.isEmpty) {
+                _draft.fatalNationalities.add(NationalityCount());
+              }
+            } else {
+              _draft.fatalCounts.clear();
+              _draft.fatalNationalities.clear();
+            }
+            _draft.syncAffected(_roles);
+          });
+        }),
+        if (_draft.hasInjured || _draft.hasFatal) ...[
+          const SizedBox(height: 20),
+          const Text('How many people were affected?',
+              style: _sectionTitleStyle),
+          Text(
+            'Whole numbers only, up to $kMaxAffectedPerRole per role.',
+            style: TextStyle(
+                fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
           ),
-        ),
-        const FieldLabel("Injured person's name(optional)"),
-        _text((v) => _draft.injuredName = v, _draft.injuredName, 'Full name'),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Role', required: true),
-                  _dropdown(
-                    _draft.injuredRole.isEmpty ? null : _draft.injuredRole,
-                    _roles,
-                    (v) => setState(() => _draft.injuredRole = v ?? ''),
+          for (final role in _roles) ...[
+            FieldLabel(role),
+            Row(
+              children: [
+                if (_draft.hasInjured)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const FieldLabel('Injured'),
+                        count(role, _draft.injuredCounts),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FieldLabel('Number injured', required: true),
-                  _text((v) => _draft.numberInjured = v, _draft.numberInjured, '1',
-                      type: TextInputType.number),
-                ],
-              ),
+                if (_draft.hasInjured && _draft.hasFatal)
+                  const SizedBox(width: 10),
+                if (_draft.hasFatal)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const FieldLabel('Fatal'),
+                        count(role, _draft.fatalCounts),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ],
-        ),
-        const FieldLabel('Severity', required: true),
-        _dropdown(
-          _draft.severity.isEmpty ? null : _draft.severity,
-          _severities,
-          (v) => setState(() => _draft.severity = v ?? ''),
-        ),
+        ],
+        if (_draft.hasInjured)
+          ..._nationalitySection(
+              'Injured', _draft.injuredNationalities, _draft.injuredTotal),
+        if (_draft.hasFatal)
+          ..._nationalitySection(
+              'Fatal', _draft.fatalNationalities, _draft.fatalTotal),
+        for (final a in _draft.affected.where((a) => !a.fatal)) ...[
+          const SizedBox(height: 20),
+          Text(
+            'Injured person ${++i} · ${a.role}',
+            style: _sectionTitleStyle,
+          ),
+          if (kNumberInjuredPerAffected) ...[
+            const FieldLabel('Number injured', required: true),
+            _text((v) => a.numberInjured = v, a.numberInjured, '1',
+                type: TextInputType.number, fieldKey: ObjectKey(('n', a))),
+          ],
+          const FieldLabel('Severity', required: true),
+          KeyedSubtree(
+            key: ObjectKey(('sev', a)),
+            child: _dropdown(
+              a.severity.isEmpty ? null : a.severity,
+              const ['Minor', 'Serious'],
+              (v) => setState(() => a.severity = v ?? ''),
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  /// Nationality rows (dropdown + quantity) for injured or fatal people.
+  List<Widget> _nationalitySection(
+      String kind, List<NationalityCount> rows, int total) {
+    final assigned = rows.fold<int>(0, (a, b) => a + b.quantity);
+    return [
+      const SizedBox(height: 20),
+      Text('$kind · nationalities', style: _sectionTitleStyle),
+      Text(
+        '$assigned of $total people assigned',
+        style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
+      ),
+      for (final r in rows)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: LayoutBuilder(
+            builder: (_, constraints) {
+              final dropdown = KeyedSubtree(
+                key: ObjectKey(('nat', r)),
+                child: DropdownButtonFormField<String>(
+                  initialValue: r.nationality.isEmpty ? null : r.nationality,
+                  isExpanded: true,
+                  menuMaxHeight: 320,
+                  items: kNationalities
+                      .map((e) => DropdownMenuItem(
+                          value: e,
+                          child: Text(e, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (v) => setState(() => r.nationality = v ?? ''),
+                  decoration: ClaimsTheme.field('Nationality'),
+                  style: const TextStyle(
+                      fontFamily: 'Inter', fontSize: 14, color: ClaimsTheme.navy),
+                ),
+              );
+              final controls = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _stepper(r.quantity, (v) => setState(() => r.quantity = v)),
+                  if (rows.length > 1)
+                    IconButton(
+                      tooltip: 'Remove nationality',
+                      icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
+                      onPressed: () => setState(() => rows.remove(r)),
+                    ),
+                ],
+              );
+              // Narrow phones: side by side the country name is unreadable.
+              if (constraints.maxWidth < 300) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [dropdown, const SizedBox(height: 4), controls],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: dropdown),
+                  const SizedBox(width: 8),
+                  controls,
+                ],
+              );
+            },
+          ),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => rows.add(NationalityCount())),
+          icon: const Icon(Icons.add, size: 20),
+          label: const Text(
+            'Add nationality',
+            style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+          ),
+          style: TextButton.styleFrom(foregroundColor: ClaimsTheme.navy),
+        ),
+      ),
+    ];
+  }
+
+  Widget _stepper(int value, ValueChanged<int> onChanged) {
+    Widget button(IconData icon, String tip, VoidCallback? onTap) => IconButton(
+          tooltip: tip,
+          icon: Icon(icon, size: 18),
+          onPressed: onTap,
+          color: ClaimsTheme.navy,
+          padding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+        );
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFFDDE1E7)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button(Icons.remove, 'Decrease', value > 1 ? () => onChanged(value - 1) : null),
+          SizedBox(
+            width: 26,
+            child: Text(
+              '$value',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  color: ClaimsTheme.ink),
+            ),
+          ),
+          button(Icons.add, 'Increase',
+              value < kMaxAffectedPerRole ? () => onChanged(value + 1) : null),
+        ],
+      ),
     );
   }
 
@@ -962,13 +1283,14 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   Widget _review() {
     final d = _draft;
     String yesNo(bool? v) => v == null ? '' : (v ? 'Yes' : 'No');
-    final hasCategory = widget.type == ClaimType.majorLoss ||
+    final hasPhase = widget.type == ClaimType.majorLoss ||
         widget.type == ClaimType.incident;
     final contact = [
       ('Full name', d.fullName),
       ('Airline', d.airline),
       ('Email', d.email),
       ('Phone', d.phone),
+      ('Official claim number with the insurer', d.insurerClaimNumber),
     ];
     final when = [
       ('Date', d.date == null ? '' : DateFormat('dd MMM yyyy').format(d.date!)),
@@ -976,13 +1298,14 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       ('Location', d.location),
     ];
     final aircraft = [
-      if (hasCategory) ('Category', d.category),
+      if (widget.type == ClaimType.incident) ('Category', d.category),
       ('Registration', d.registration),
       ('Aircraft type', d.aircraftType),
       ('Flight number', d.flightNumber),
-      if (hasCategory) ('Flight phase', d.flightPhase),
-      if (widget.type == ClaimType.majorLoss)
-        ('Aircraft status', d.aircraftStatus),
+      if (hasPhase) ('Flight phase', d.flightPhase),
+      if (widget.type == ClaimType.liability)
+        for (final (i, e) in d.extraAircraft.where((e) => e.isComplete).indexed)
+          ('Aircraft ${i + 2}', '${e.registration} · ${e.aircraftType}'),
     ];
     final authorities =
         ('Were the authorities notified?', yesNo(d.authoritiesNotified));
@@ -1008,10 +1331,25 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ('Report or reference number', d.authorityRef),
         ],
       ClaimType.injuries => [
-          ("Injured person's name", d.injuredName),
-          ('Role', d.injuredRole),
-          ('Number injured', d.numberInjured),
-          ('Severity', d.severity),
+          for (final (i, a) in d.affected.indexed)
+            (
+              'Person ${i + 1}',
+              [a.role, a.fatal ? 'Fatal' : a.severity].join(' · ')
+            ),
+          if (d.hasInjured)
+            (
+              'Injured by nationality',
+              d.injuredNationalities
+                  .map((x) => '${x.nationality}: ${x.quantity}')
+                  .join('\n')
+            ),
+          if (d.hasFatal)
+            (
+              'Fatal by nationality',
+              d.fatalNationalities
+                  .map((x) => '${x.nationality}: ${x.quantity}')
+                  .join('\n')
+            ),
           ('Describe the injuries', d.description),
           ('Did they receive medical attention?', yesNo(d.medicalAttention)),
           if (d.medicalAttention == true)
@@ -1086,7 +1424,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       text: note,
       color: gold ? const Color(0xFFFDF3E0) : const Color(0xFFE8F1FB),
       barColor: gold ? ClaimsTheme.gold : const Color(0xFF5B8DEF),
-      icon: gold ? Icons.warning_amber_rounded : Icons.info_outline,
+      icon: Icons.warning_amber_rounded,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1115,7 +1453,7 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ),
         const SizedBox(height: 8),
         Text(
-          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF, MP4, MOV or PDF, max 10 MB each',
+          '${_draft.photos.length + _draft.files.length} of 10 files · JPEG, PNG, WEBP, HEIC, GIF or PDF, max 10 MB each · MP4 or MOV video, max 200 MB',
           style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Colors.grey[600]),
         ),
         ..._draft.files.map(_fileRow),
@@ -1187,7 +1525,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
-            onPressed: () => setState(() => _draft.files.remove(f)),
+            onPressed: () => setState(() {
+              _draft.files.remove(f);
+              _bannerError = null;
+            }),
           ),
         ],
       ),
@@ -1205,18 +1546,43 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             color: const Color(0xFFD9DDE3),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: a.bytes == null
-              ? const Icon(Icons.image, color: Colors.white)
-              : Image.memory(
-                  Uint8List.fromList(a.bytes!),
-                  fit: BoxFit.cover,
-                ),
+          child: a.isVideo
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.videocam, color: Colors.white, size: 30),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : a.bytes == null
+                  ? const Icon(Icons.image, color: Colors.white)
+                  : Image.memory(
+                      Uint8List.fromList(a.bytes!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image, color: Colors.white),
+                    ),
         ),
         Positioned(
           top: 4,
           right: 4,
           child: GestureDetector(
-            onTap: () => setState(() => _draft.photos.remove(a)),
+            onTap: () => setState(() {
+              _draft.photos.remove(a);
+              _bannerError = null;
+            }),
             child: const CircleAvatar(
               radius: 11,
               backgroundColor: Color(0xFF4B5563),
@@ -1282,15 +1648,24 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
     TextInputType type = TextInputType.text,
     Key? fieldKey,
     Widget? suffix,
+    bool error = false,
+    List<TextInputFormatter>? formatters,
   }) {
     return TextFormField(
       key: fieldKey,
       initialValue: value,
       keyboardType: type,
-      onChanged: onChanged,
+      inputFormatters: formatters,
+      onChanged: (v) {
+        onChanged(v);
+        if (_showErrors) setState(() {});
+      },
       style: const TextStyle(
           fontFamily: 'Inter', fontSize: 16, color: ClaimsTheme.ink),
       decoration: ClaimsTheme.field(hint).copyWith(
+        errorText: error ? 'This field is required' : null,
+        errorStyle: const TextStyle(
+            fontFamily: 'Inter', fontSize: 12, color: Color(0xFFE24C4B)),
         suffixIcon: suffix,
         suffixIconConstraints:
             const BoxConstraints(minWidth: 28, minHeight: 20),
@@ -1302,7 +1677,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
       {bool error = false, String hint = ''}) {
     return TextFormField(
       initialValue: value,
-      onChanged: onChanged,
+      onChanged: (v) {
+        onChanged(v);
+        if (_showErrors) setState(() {});
+      },
       maxLines: 4,
       maxLength: max,
       style: const TextStyle(

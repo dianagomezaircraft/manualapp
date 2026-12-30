@@ -151,6 +151,9 @@ class AuthService {
   // Logout. Biometric sessions keep the refresh token locally, so the
   // server session stays valid until the user signs out for real.
   Future<void> logout() async {
+    // TODO PROPOSED (backend, C2-E6a.1): unregister this phone's FCM token
+    // here, before the access token is dropped, also with biometrics on. Until
+    // then this phone keeps getting the previous user's notices.
     final prefs = await SharedPreferences.getInstance();
     final biometricEnabled = prefs.getBool('biometric_enabled') ?? false;
     if (!biometricEnabled) {
