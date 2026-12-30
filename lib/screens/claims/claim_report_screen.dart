@@ -1187,7 +1187,10 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
-            onPressed: () => setState(() => _draft.files.remove(f)),
+            onPressed: () => setState(() {
+              _draft.files.remove(f);
+              _bannerError = null;
+            }),
           ),
         ],
       ),
@@ -1205,18 +1208,41 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
             color: const Color(0xFFD9DDE3),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: a.bytes == null
-              ? const Icon(Icons.image, color: Colors.white)
-              : Image.memory(
-                  Uint8List.fromList(a.bytes!),
-                  fit: BoxFit.cover,
-                ),
+          child: a.isVideo
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.videocam, color: Colors.white, size: 30),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : a.bytes == null
+                  ? const Icon(Icons.image, color: Colors.white)
+                  : Image.memory(
+                      Uint8List.fromList(a.bytes!),
+                      fit: BoxFit.cover,
+                    ),
         ),
         Positioned(
           top: 4,
           right: 4,
           child: GestureDetector(
-            onTap: () => setState(() => _draft.photos.remove(a)),
+            onTap: () => setState(() {
+              _draft.photos.remove(a);
+              _bannerError = null;
+            }),
             child: const CircleAvatar(
               radius: 11,
               backgroundColor: Color(0xFF4B5563),

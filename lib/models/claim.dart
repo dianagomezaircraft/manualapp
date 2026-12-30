@@ -154,6 +154,13 @@ class ClaimAttachment {
     this.path,
   });
 
+  bool get isVideo {
+    final lower = name.toLowerCase();
+    return (mimeType?.startsWith('video/') ?? false) ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov');
+  }
+
   bool get hasFreshUrl {
     final value = url?.trim() ?? '';
     if (value.isEmpty) return false;
