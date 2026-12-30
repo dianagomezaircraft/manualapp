@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/claim.dart';
@@ -967,4 +968,38 @@ class NoteBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Un solo botón de adjuntos: pregunta el tipo y abre galería o documentos.
+/// Devuelve (esMedia, resultado) o null si se cancela.
+Future<(bool, FilePickerResult)?> pickClaimAttachments(
+    BuildContext context) async {
+  final media = await showModalBottomSheet<bool>(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Photo or video'),
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('Document'),
+            onTap: () => Navigator.pop(ctx, false),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (media == null) return null;
+  final picked = await FilePicker.platform.pickFiles(
+    allowMultiple: true,
+    withData: true,
+    type: media ? FileType.media : FileType.custom,
+    allowedExtensions: media ? null : const ['pdf'],
+  );
+  return picked == null ? null : (media, picked);
 }
