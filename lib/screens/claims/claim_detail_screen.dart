@@ -392,7 +392,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                   child: SizedBox(
                                     width: 96,
                                     height: 72,
-                                    child: a.isPhoto && url != null
+                                    child: a.isPhoto && !a.isVideo && url != null
                                         ? Image.network(
                                             url,
                                             fit: BoxFit.cover,
@@ -408,9 +408,11 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                         : ColoredBox(
                                             color: const Color(0xFFE8EEF5),
                                             child: Icon(
-                                              a.isPhoto
-                                                  ? Icons.photo_outlined
-                                                  : Icons.attach_file,
+                                              a.isVideo
+                                                  ? Icons.videocam_outlined
+                                                  : a.isPhoto
+                                                      ? Icons.photo_outlined
+                                                      : Icons.attach_file,
                                               color: Colors.grey[500],
                                             ),
                                           ),
@@ -450,7 +452,7 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                 color: Colors.transparent,
                                 child: ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: a.isPhoto && a.hasFreshUrl
+                                leading: a.isPhoto && !a.isVideo && a.hasFreshUrl
                                     ? ClipRRect(
                                         borderRadius: BorderRadius.circular(6),
                                         child: Image.network(
@@ -466,9 +468,11 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
                                         ),
                                       )
                                     : Icon(
-                                        a.isPhoto
-                                            ? Icons.image_outlined
-                                            : Icons.picture_as_pdf_outlined,
+                                        a.isVideo
+                                            ? Icons.videocam_outlined
+                                            : a.isPhoto
+                                                ? Icons.image_outlined
+                                                : Icons.picture_as_pdf_outlined,
                                         color: ClaimsTheme.navy,
                                       ),
                                 title: Text(a.name,
