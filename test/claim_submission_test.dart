@@ -186,7 +186,12 @@ void main() {
     await fillStepsOneAndTwo(tester);
     await choose(tester, 0, 'Bird strike');
     await tester.enterText(field('Registration'), 'HK-1234');
-    await choose(tester, 1, 'Boeing 737');
+    // KAN-22: Aircraft type is free text and required; spaces do not count.
+    await tester.enterText(field('Aircraft type'), '   ');
+    await next(tester);
+    expect(find.text('Complete the required field: Aircraft type.'),
+        findsOneWidget);
+    await tester.enterText(field('Aircraft type'), 'Embraer E190');
     await next(tester);
   }
 
@@ -230,7 +235,7 @@ void main() {
       expect(backend.bodies, isEmpty);
       expect(find.text('Review your claim'), findsOneWidget);
       for (final value in [
-        'Ana Test', '3001234567', 'BOG', 'HK-1234', 'Boeing 737', 'Bird on climb',
+        'Ana Test', '3001234567', 'BOG', 'HK-1234', 'Embraer E190', 'Bird on climb',
       ]) {
         expect(find.text(value), findsOneWidget);
       }
@@ -250,6 +255,7 @@ void main() {
       await tap(tester, find.text('Submit claim'));
       expect(backend.keys.toSet(), hasLength(1));
       expect(backend.bodies.last, isNot(contains('damageDescription')));
+      expect(backend.bodies.last['aircraftType'], 'Embraer E190');
       expect(find.byType(ClaimConfirmationScreen), findsOneWidget);
       expect(find.text('ARTS-000012'), findsOneWidget);
       expect(find.text('Received'), findsOneWidget);

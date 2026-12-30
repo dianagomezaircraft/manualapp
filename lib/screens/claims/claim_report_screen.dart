@@ -27,7 +27,6 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
   bool _submitting = false;
   String? _bannerError;
 
-  static const _aircraftTypes = ['Airbus A320', 'Airbus A321', 'Boeing 737', 'Other'];
   static const _incidentCategories = [
     'Ground collision',
     'Foreign object damage',
@@ -591,11 +590,8 @@ class _ClaimReportScreenState extends State<ClaimReportScreen> {
                   FieldLabel(
                       required ? 'Aircraft type' : 'Aircraft type(optional)',
                       required: required),
-                  _dropdown(
-                    _draft.aircraftType.isEmpty ? null : _draft.aircraftType,
-                    _aircraftTypes,
-                    (v) => setState(() => _draft.aircraftType = v ?? ''),
-                  ),
+                  _text((v) => _draft.aircraftType = v, _draft.aircraftType,
+                      required ? 'Aircraft type' : 'Aircraft type(optional)'),
                 ],
               ),
             ),
