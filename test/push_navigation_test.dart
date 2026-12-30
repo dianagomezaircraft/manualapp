@@ -54,7 +54,9 @@ Future<NavigatorState> pumpApp(WidgetTester tester) async {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues({
+        'notification_permission_answered': true,
+      }));
 
   group('parseReplyNotification', () {
     test('a reply gives the claim number and id', () {

@@ -356,7 +356,7 @@ void main() {
     await t.tap(find.text('Yes')); // authorities, type still missing
     await t.pumpAndSettle();
     await t.enterText(_fields().at(0), ''); // type only, no registration
-    await _pick(t, _dropdowns().at(0), 'Airbus A320');
+    await t.enterText(_fields().at(1), 'Airbus A320');
     await _continue(t);
     expect(find.text('Complete the required field: Registration.'), findsOneWidget);
 
@@ -373,12 +373,12 @@ void main() {
       expect(_label('Aircraft status'), findsNothing);
       expect(find.text('Aircraft and category'), findsNothing);
       expect(find.text('Damaged - not airworthy'), findsNothing);
-      expect(_dropdowns(), findsNWidgets(2)); // aircraft type + flight phase
+      expect(_dropdowns(), findsNWidgets(1)); // flight phase
 
       await _continue(t);
       expect(find.text('Complete the required fields: Registration, Aircraft type.'), findsOneWidget);
       await t.enterText(_fields().at(0), 'N723AV');
-      await _pick(t, _dropdowns().at(0), 'Boeing 737');
+      await t.enterText(_fields().at(1), 'Boeing 737');
       await _continue(t);
       expect(_label('Describe the damage', required: true), findsOneWidget);
     });
@@ -400,14 +400,14 @@ void main() {
   guarded('5 Incident step 3: does not advance without aircraft type', (t) async {
     await _pumpForm(t, ClaimType.incident, 3);
     expect(_label('Aircraft type', required: true), findsOneWidget);
-    // Dropdowns: 0 = category, 1 = aircraft type, 2 = flight phase.
+    // Dropdowns: 0 = category, 1 = flight phase. Aircraft type is free text.
     await _pick(t, _dropdowns().at(0), 'Weather');
     await t.enterText(_fields().at(0), 'N723AV');
     await _continue(t);
     expect(find.text('Complete the required field: Aircraft type.'), findsOneWidget);
     expect(find.text('What happened'), findsNothing);
 
-    await _pick(t, _dropdowns().at(1), 'Boeing 737');
+    await t.enterText(_fields().at(1), 'Boeing 737');
     await _continue(t);
     expect(find.text('What happened'), findsOneWidget); // step 4
   });
@@ -466,8 +466,9 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Yes')); // authorities
       await t.pumpAndSettle();
-      // Text fields: 0 registration, 1 flight number, 2 extra registration.
-      await t.enterText(_fields().at(2), 'N724AV');
+      // Text fields: 0 registration, 1 aircraft type, 2 flight number,
+      // 3 extra registration, 4 extra aircraft type.
+      await t.enterText(_fields().at(3), 'N724AV');
       await _continue(t);
       expect(
         find.text('Complete or remove the additional aircraft.'),
@@ -475,7 +476,7 @@ void main() {
       );
       expect(find.text('Attachments'), findsNothing);
 
-      await _pick(t, _dropdowns().at(1), 'Airbus A320'); // completes it
+      await t.enterText(_fields().at(4), 'Airbus A320'); // completes it
       await _continue(t);
       expect(find.text('Attachments'), findsOneWidget); // step 6
     });

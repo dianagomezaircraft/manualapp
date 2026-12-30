@@ -71,6 +71,7 @@ void main() {
       'userId': 'u1',
       'userRole': 'VIEWER',
       'user': jsonEncode({'airlineId': 'test-airline'}),
+      'notification_permission_answered': true,
     });
     ClaimReads.instance.clear();
     MessageOutbox.instance.clear();

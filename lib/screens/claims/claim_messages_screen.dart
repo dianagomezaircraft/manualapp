@@ -6,9 +6,11 @@ import '../../services/auth_service.dart';
 import '../../services/claim_reads.dart';
 import '../../services/message_outbox.dart';
 import '../../services/messages_repository.dart';
+import '../../services/notification_permission_service.dart';
 import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claims_widgets.dart';
+import '../../widgets/notification_permission.dart';
 import '../login_screen.dart';
 import 'claims_list_screen.dart';
 
@@ -49,6 +51,7 @@ class ClaimMessagesScreen extends StatefulWidget {
     required this.claimId,
     required this.claimNumber,
     this.repository,
+    this.notifications,
   });
 
   final String claimId;
@@ -56,6 +59,9 @@ class ClaimMessagesScreen extends StatefulWidget {
 
   /// Defaults to [createMessagesRepository].
   final MessagesRepository? repository;
+
+  /// Defaults to [NotificationPermissionService.instance].
+  final NotificationPermissionService? notifications;
 
   @override
   State<ClaimMessagesScreen> createState() => _ClaimMessagesScreenState();
@@ -80,6 +86,12 @@ class _ClaimMessagesScreenState extends State<ClaimMessagesScreen>
     WidgetsBinding.instance.addObserver(this);
     _outbox.addListener(_onOutbox);
     _start();
+    // TODO pendiente C2-E6a.1: pass onGranted to register the phone.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        askForNotificationsOnce(context, service: widget.notifications);
+      }
+    });
   }
 
   @override

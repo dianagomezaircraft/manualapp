@@ -13,6 +13,7 @@ import '../../theme/claims_theme.dart';
 import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/claims/claim_conversation_gate.dart';
 import '../../widgets/claims/claims_widgets.dart';
+import 'claim_messages_screen.dart';
 
 class ClaimDetailScreen extends StatefulWidget {
   const ClaimDetailScreen({
@@ -414,6 +415,23 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen>
                         const SizedBox(height: 14),
                         _conversationButton(claim),
                       ],
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: NavyButton(
+                          label: 'View messages',
+                          icon: Icons.chat_bubble_outline,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ClaimMessagesScreen(
+                                claimId: claim.id,
+                                claimNumber: claim.number,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 14),
                       const Text(
                         'Photos',

@@ -78,7 +78,9 @@ void resume(WidgetTester tester) {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues({
+        'notification_permission_answered': true,
+      }));
 
   final button = find.text('Conversation');
 
@@ -192,7 +194,10 @@ void main() {
   for (final count in [0, 1, 7]) {
     testWidgets('unreadMessages $count, then 0 after pulling to refresh',
         (tester) async {
-      SharedPreferences.setMockInitialValues({'accessToken': 't'});
+      SharedPreferences.setMockInitialValues({
+        'accessToken': 't',
+        'notification_permission_answered': true,
+      });
       var unread = count;
       await http.runWithClient(() async {
         await tester.pumpWidget(MaterialApp(
